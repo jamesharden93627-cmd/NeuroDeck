@@ -107,7 +107,7 @@ Ollama 最终响应块到达后，会自动替换为官方 `eval_count` 和 `eva
 代理只保存模型、输入/输出 token、耗时和 tokens/s，不保存 prompt、response、thinking
 或工具调用正文。未经过该地址、仍直接访问 `11434` 的请求只能监控模型驻留和硬件状态。
 
-代理支持原生 NDJSON、非流式 JSON 和 OpenAI 兼容 SSE 的 usage 统计；上游未返回 usage
+代理支持原生 NDJSON、非流式 JSON、OpenAI 兼容 SSE 与 Anthropic 兼容 SSE（`/v1/messages`，供 Claude Code 等）的 usage 统计；上游未返回 usage
 时标记 unmetered/incomplete，不伪造精确 token 或生成速度。失败、取消会保存匿名状态和
 错误类型（不保存错误正文）。`GET /api/ollama/requests?limit=50` 提供最近请求结果。
 首次从旧库升级会生成 `data/neurodeck.pre-v2.db` 备份，只增添状态字段，不删除原记录。

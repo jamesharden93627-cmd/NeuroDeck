@@ -40,6 +40,9 @@ class _UsageCapture:
         self._sse_data: list[bytes] = []
         self.done = False
         self.failed = False
+        self._input_tokens: int | None = None
+        self._output_tokens: int | None = None
+        self._model: str | None = None
 
     def feed(self, chunk: bytes) -> int:
         """消费原始响应并返回新出现的输出片段数，正文不会被持久化。"""
@@ -60,6 +63,7 @@ class _UsageCapture:
             estimated_delta = self._consume_line(bytes(self._buffer))
         self._buffer.clear()
         estimated_delta += self._flush_sse()
+        self._update_compat_metrics()
         return estimated_delta
 
     def _consume_line(self, raw: bytes) -> int:
@@ -98,26 +102,62 @@ class _UsageCapture:
             return 0
         self.failed = self.failed or bool(payload.get("error"))
         choices = payload.get("choices")
-        self.done = self.done or payload.get("done") is True or (
-            isinstance(choices, list) and any(isinstance(item, dict) and item.get("finish_reason") is not None for item in choices)
+        msg_type = payload.get("type")
+        self.done = (
+            self.done
+            or payload.get("done") is True
+            or (isinstance(choices, list) and any(isinstance(item, dict) and item.get("finish_reason") is not None for item in choices))
+            or msg_type in {"message_stop", "message_delta"}
+            or payload.get("stop_reason") is not None
         )
         if "prompt_eval_count" in payload or "eval_count" in payload:
             self.metrics = payload
             return 0
-        # 口径：OpenAI 兼容响应的 usage 可以提供精确 token，但没有 Ollama 原生生成耗时。
+
+        # OpenAI 与 Anthropic 兼容响应 usage 提取：
         usage = payload.get("usage")
-        if isinstance(usage, dict) and ("prompt_tokens" in usage or "completion_tokens" in usage):
-            self.metrics = {
-                "model": payload.get("model"),
-                "prompt_eval_count": usage.get("prompt_tokens", 0),
-                "eval_count": usage.get("completion_tokens", 0),
-            }
-            self.done = True
+        if isinstance(usage, dict):
+            p_tokens = usage.get("prompt_tokens") if usage.get("prompt_tokens") is not None else usage.get("input_tokens")
+            c_tokens = usage.get("completion_tokens") if usage.get("completion_tokens") is not None else usage.get("output_tokens")
+            if p_tokens is not None:
+                self._input_tokens = int(p_tokens)
+            if c_tokens is not None:
+                self._output_tokens = int(c_tokens)
+            if payload.get("model"):
+                self._model = str(payload.get("model"))
+            self._update_compat_metrics()
+
+        # Anthropic message_start 包含 payload.message.usage
+        msg = payload.get("message")
+        if isinstance(msg, dict):
+            if msg.get("model"):
+                self._model = str(msg.get("model"))
+            msg_usage = msg.get("usage")
+            if isinstance(msg_usage, dict):
+                p_tokens = msg_usage.get("prompt_tokens") if msg_usage.get("prompt_tokens") is not None else msg_usage.get("input_tokens")
+                c_tokens = msg_usage.get("completion_tokens") if msg_usage.get("completion_tokens") is not None else msg_usage.get("output_tokens")
+                if p_tokens is not None:
+                    self._input_tokens = int(p_tokens)
+                if c_tokens is not None:
+                    self._output_tokens = int(c_tokens)
+                self._update_compat_metrics()
+
+        if payload.get("model") and not self._model:
+            self._model = str(payload.get("model"))
+
         return self._count_output_fragments(payload)
+
+    def _update_compat_metrics(self) -> None:
+        if self._input_tokens is not None or self._output_tokens is not None:
+            self.metrics = {
+                "model": self._model,
+                "prompt_eval_count": self._input_tokens or 0,
+                "eval_count": self._output_tokens or 0,
+            }
 
     @staticmethod
     def _count_output_fragments(payload: dict[str, Any]) -> int:
-        """识别 generate/chat/OpenAI 兼容流中的非空输出片段。
+        """识别 generate/chat/OpenAI 兼容/Anthropic 流中的非空输出片段。
 
         Ollama 通常按模型 token 输出一个片段，但协议没有保证一一对应，
         因此该数值只用于带明确标记的实时估算，最终必须以 eval_count 校准。
@@ -135,6 +175,18 @@ class _UsageCapture:
                 delta = choice.get("delta")
                 if isinstance(delta, dict):
                     fragments.extend([delta.get("content"), delta.get("reasoning")])
+        # Anthropic content_block_delta
+        delta = payload.get("delta")
+        if isinstance(delta, dict):
+            fragments.extend([delta.get("text"), delta.get("thinking"), delta.get("content"), delta.get("reasoning")])
+        content_block = payload.get("content_block")
+        if isinstance(content_block, dict):
+            fragments.extend([content_block.get("text")])
+        content = payload.get("content")
+        if isinstance(content, list):
+            for block in content:
+                if isinstance(block, dict):
+                    fragments.extend([block.get("text"), block.get("thinking")])
         return sum(1 for fragment in fragments if isinstance(fragment, str) and fragment)
 
 
@@ -187,8 +239,9 @@ class OllamaProxy:
             content=request_body,
         )
         request_id = uuid4().hex
-        tracked = request.method == "POST" and path.strip("/") in {
-            "api/chat", "api/generate", "v1/chat/completions", "v1/completions",
+        clean_path = path.split("?")[0].strip("/").lower()
+        tracked = request.method == "POST" and clean_path in {
+            "api/chat", "api/generate", "v1/chat/completions", "v1/completions", "v1/messages",
         }
         # 实时性：上游首字节可能要等待模型加载或 prompt eval，必须在等待前登记请求。
         if tracked:

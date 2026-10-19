@@ -87,6 +87,49 @@ def test_failed_unmetered_and_native_requests_recorded(tmp_path) -> None:
     asyncio.run(run())
 
 
+def test_anthropic_messages_proxy_tracked(tmp_path) -> None:
+    """验证 v1/messages 请求被正确追踪并在完成时记录 token。"""
+
+    async def run():
+        repository = HistoryRepository(tmp_path / "anthropic.db")
+        repository.initialize()
+        tracker = OllamaLiveTracker()
+        proxy = OllamaProxy("http://test", repository, tracker)
+        await proxy._client.aclose()
+
+        sse_body = (
+            b'event: message_start\n'
+            b'data: {"type":"message_start","message":{"id":"msg_1","model":"gemma4:26b","usage":{"input_tokens":150,"output_tokens":1}}}\n\n'
+            b'event: content_block_delta\n'
+            b'data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hi"}}\n\n'
+            b'event: message_delta\n'
+            b'data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":20}}\n\n'
+            b'event: message_stop\n'
+            b'data: {"type":"message_stop"}\n\n'
+        )
+
+        def handler(request):
+            return httpx.Response(200, stream=Stream(sse_body))
+
+        proxy._client = httpx.AsyncClient(base_url="http://test", transport=httpx.MockTransport(handler))
+        response = await proxy.forward(make_request(path="/v1/messages"), "v1/messages")
+        async for _ in response.body_iterator:
+            pass
+        assert tracker.snapshot().inflight_requests == 0
+        await proxy.close()
+
+        rows = repository.query_ollama_requests()
+        assert len(rows) == 1
+        assert rows[0]["endpoint"] == "/v1/messages"
+        assert rows[0]["model"] == "gemma4:26b"
+        assert rows[0]["status"] == "completed"
+        assert rows[0]["prompt_tokens"] == 150
+        assert rows[0]["completion_tokens"] == 20
+        assert repository.get_ollama_usage_summary().total_tokens == 170
+
+    asyncio.run(run())
+
+
 def test_connection_failure_is_recorded_and_sanitized(tmp_path) -> None:
     async def run():
         repository = HistoryRepository(tmp_path / "connection.db")
