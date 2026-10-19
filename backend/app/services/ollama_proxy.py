@@ -199,7 +199,11 @@ class OllamaProxy:
         repository: HistoryRepository,
         live_tracker: OllamaLiveTracker,
     ) -> None:
-        self._client = httpx.AsyncClient(base_url=upstream_base_url, timeout=httpx.Timeout(None, connect=10, write=60, pool=10))
+        self._client = httpx.AsyncClient(
+            base_url=upstream_base_url,
+            timeout=httpx.Timeout(None, connect=10, write=60, pool=10),
+            trust_env=False,
+        )
         self._repository = repository
         self._live_tracker = live_tracker
         self._pending_records: set[asyncio.Task[None]] = set()

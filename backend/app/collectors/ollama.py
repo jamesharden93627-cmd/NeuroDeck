@@ -25,7 +25,7 @@ class OllamaCollector(BaseCollector[ProviderSnapshot]):
         history_repository: HistoryRepository | None = None,
         live_tracker: OllamaLiveTracker | None = None,
     ) -> None:
-        self._client = httpx.AsyncClient(base_url=base_url, timeout=2.5)
+        self._client = httpx.AsyncClient(base_url=base_url, timeout=2.5, trust_env=False)
         self._history_repository = history_repository
         self._live_tracker = live_tracker
 
