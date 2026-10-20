@@ -17,7 +17,7 @@ class Settings:
     host: str = os.getenv("NEURODECK_HOST", "127.0.0.1")
     port: int = int(os.getenv("NEURODECK_PORT", "5188"))
     ollama_base_url: str = os.getenv("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
-    ollama_proxy_host: str = os.getenv("OLLAMA_PROXY_HOST", "127.0.0.1")
+    ollama_proxy_host: str = os.getenv("OLLAMA_PROXY_HOST", "0.0.0.0")
     ollama_proxy_port: int = int(os.getenv("OLLAMA_PROXY_PORT", "11435"))
     codex_home: Path = Path(
         os.getenv("CODEX_HOME", str(Path.home() / ".codex"))
