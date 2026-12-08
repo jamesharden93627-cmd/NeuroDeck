@@ -62,7 +62,7 @@ function MiniDial({ spec, uid }: { spec: DialSpec; uid: string }) {
         <path
           d={SEMI_ARC_PATH}
           fill="none"
-          stroke="rgba(255,255,255,0.08)"
+          stroke="var(--v-svg-track)"
           strokeWidth="8"
           strokeLinecap="round"
         />
@@ -97,7 +97,7 @@ function MiniDial({ spec, uid }: { spec: DialSpec; uid: string }) {
             y1={tk.y1}
             x2={tk.x2}
             y2={tk.y2}
-            stroke="rgba(255,255,255,0.22)"
+            stroke="var(--v-svg-tick)"
             strokeWidth="1.2"
             strokeLinecap="round"
           />

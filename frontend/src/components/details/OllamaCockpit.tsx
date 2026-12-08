@@ -302,7 +302,7 @@ export function OllamaCockpit({
                   y1={tk.y1}
                   x2={tk.x2}
                   y2={tk.y2}
-                  stroke={tk.isMajor ? "rgba(255,255,255,0.22)" : "rgba(255,255,255,0.08)"}
+                  stroke={tk.isMajor ? "var(--v-svg-tick)" : "var(--v-svg-tick-minor)"}
                   strokeWidth={tk.isMajor ? "1.4" : "1"}
                   strokeLinecap="round"
                 />
@@ -312,7 +312,7 @@ export function OllamaCockpit({
               <path
                 d={arcPath}
                 fill="none"
-                stroke="rgba(255,255,255,0.08)"
+                stroke="var(--v-svg-track)"
                 strokeWidth="12"
                 strokeLinecap="round"
               />
@@ -336,8 +336,8 @@ export function OllamaCockpit({
                   cx={lastMarkerPt.x}
                   cy={lastMarkerPt.y}
                   r="4"
-                  fill="#0b1018"
-                  stroke="#06b6d4"
+                  fill="var(--v-card)"
+                  stroke="var(--v-cyan)"
                   strokeWidth="2"
                 />
               )}
@@ -465,7 +465,7 @@ export function OllamaCockpit({
                       y1={y}
                       x2={curveWidth - padR}
                       y2={y}
-                      stroke="rgba(255,255,255,0.06)"
+                      stroke="var(--v-svg-grid)"
                       strokeDasharray={t === 0 ? undefined : "3 3"}
                     />
                     <text x={padL - 8} y={y + 3.5} textAnchor="end" className="curve-axis-label">
@@ -509,7 +509,7 @@ export function OllamaCockpit({
                     y1={padT}
                     x2={activePoint.x}
                     y2={padT + plotH}
-                    stroke="rgba(255,255,255,0.28)"
+                    stroke="var(--v-svg-scrubber)"
                     strokeDasharray="2 2"
                   />
                   <circle cx={activePoint.x} cy={activePoint.y} r="4.5" fill="#06b6d4" stroke="#fff" strokeWidth="1.8" />

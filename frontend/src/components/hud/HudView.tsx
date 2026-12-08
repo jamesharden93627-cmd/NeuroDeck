@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useOllamaRequests } from "../../hooks/useOllamaRequests";
+import type { ThemeMode } from "../../hooks/useTheme";
 import type { ConnectionState, OverviewSnapshot, TimeRange, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatDuration, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal } from "../../utils/tokens";
@@ -10,6 +11,8 @@ interface HudViewProps {
   history: TrendPoint[];
   range: TimeRange;
   connection: ConnectionState;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onRangeChange: (range: TimeRange) => void;
   onExit: () => void;
 }
@@ -57,6 +60,8 @@ export function HudView({
   history,
   range,
   connection,
+  theme,
+  onToggleTheme,
   onRangeChange,
   onExit,
 }: HudViewProps) {
@@ -288,6 +293,9 @@ export function HudView({
               </button>
             ))}
           </div>
+          <button type="button" className="theme-toggle-btn" onClick={onToggleTheme}>
+            {theme === "dark" ? (isZh ? "明亮" : "Light") : isZh ? "暗黑" : "Dark"}
+          </button>
           <button type="button" className="hud-exit-btn" onClick={onExit}>
             {isZh ? "退出副屏 (Esc)" : "Exit HUD (Esc)"}
           </button>
@@ -316,7 +324,7 @@ export function HudView({
                     <stop offset="100%" stopColor="#22c55e" />
                   </linearGradient>
                 </defs>
-                <path d={arcPath} fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="12" strokeLinecap="round" />
+                <path d={arcPath} fill="none" stroke="var(--v-svg-track)" strokeWidth="12" strokeLinecap="round" />
                 <path
                   d={arcPath}
                   fill="none"
@@ -328,7 +336,7 @@ export function HudView({
                   style={{ transition: "stroke-dashoffset 0.35s cubic-bezier(0.16, 1, 0.3, 1)" }}
                 />
                 {lastMarker ? (
-                  <circle cx={lastMarker.x} cy={lastMarker.y} r="4" fill="#121214" stroke="#06b6d4" strokeWidth="2" />
+                  <circle cx={lastMarker.x} cy={lastMarker.y} r="4" fill="var(--v-card)" stroke="var(--v-cyan)" strokeWidth="2" />
                 ) : null}
               </svg>
               <div className="hud-gauge-center">
@@ -392,7 +400,7 @@ export function HudView({
                   const y = padT + (1 - t) * plotH;
                   return (
                     <g key={t}>
-                      <line x1={padL} y1={y} x2={curveW - padR} y2={y} stroke="rgba(255,255,255,0.06)" strokeDasharray={t === 0 ? undefined : "3 3"} />
+                      <line x1={padL} y1={y} x2={curveW - padR} y2={y} stroke="var(--v-svg-grid)" strokeDasharray={t === 0 ? undefined : "3 3"} />
                       <text x={padL - 8} y={y + 3.5} textAnchor="end" className="curve-axis-label">
                         {Math.round(curveMax * t)}
                       </text>
@@ -507,16 +515,16 @@ export function HudView({
                     </linearGradient>
                   </defs>
                   {[0.25, 0.5, 0.75].map((r) => (
-                    <line key={r} x1={0} y1={r * h} x2={w} y2={r * h} stroke="rgba(255,255,255,0.05)" />
+                    <line key={r} x1={0} y1={r * h} x2={w} y2={r * h} stroke="var(--v-svg-grid)" />
                   ))}
                   {[1, 2, 3, 4].map((n) => (
-                    <line key={n} x1={(n / 5) * w} y1={0} x2={(n / 5) * w} y2={h} stroke="rgba(255,255,255,0.035)" />
+                    <line key={n} x1={(n / 5) * w} y1={0} x2={(n / 5) * w} y2={h} stroke="var(--v-svg-grid-v)" />
                   ))}
                   <path d={aD} fill={`url(#hud-hw-${uid}-${ch.key})`} />
                   <path d={lD} fill="none" stroke={stroke} strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
                   {hPt ? (
                     <>
-                      <line x1={hPt.x} y1={0} x2={hPt.x} y2={h} stroke="rgba(255,255,255,0.35)" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
+                      <line x1={hPt.x} y1={0} x2={hPt.x} y2={h} stroke="var(--v-svg-scrubber)" strokeDasharray="2 2" vectorEffect="non-scaling-stroke" />
                       <circle cx={hPt.x} cy={hPt.y} r="3.2" fill={stroke} stroke="#ffffff" strokeWidth="1.3" />
                     </>
                   ) : null}

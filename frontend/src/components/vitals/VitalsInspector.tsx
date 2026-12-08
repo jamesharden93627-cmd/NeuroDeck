@@ -854,9 +854,9 @@ export function VitalsInspector({
               </defs>
 
               {/* 3 条背景横线 */}
-              <line x1="0" y1="25" x2="100" y2="25" stroke="rgba(255,255,255,0.06)" strokeDasharray="2,2" strokeWidth="0.5" />
-              <line x1="0" y1="58" x2="100" y2="58" stroke="rgba(255,255,255,0.06)" strokeDasharray="2,2" strokeWidth="0.5" />
-              <line x1="0" y1="92" x2="100" y2="92" stroke="rgba(255,255,255,0.06)" strokeDasharray="2,2" strokeWidth="0.5" />
+              <line x1="0" y1="25" x2="100" y2="25" stroke="var(--v-svg-grid)" strokeDasharray="2,2" strokeWidth="0.5" />
+              <line x1="0" y1="58" x2="100" y2="58" stroke="var(--v-svg-grid)" strokeDasharray="2,2" strokeWidth="0.5" />
+              <line x1="0" y1="92" x2="100" y2="92" stroke="var(--v-svg-grid)" strokeDasharray="2,2" strokeWidth="0.5" />
 
               {chartAreaD && (
                 <path d={chartAreaD} fill={`url(#inspector-wave-grad-${chartGradId})`} />

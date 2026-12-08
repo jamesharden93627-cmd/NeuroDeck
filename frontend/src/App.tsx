@@ -7,6 +7,7 @@ import { OperationsView } from "./components/operations/OperationsView";
 import { VitalsHeader } from "./components/vitals/VitalsHeader";
 import { VitalsOverview } from "./components/vitals/VitalsOverview";
 import { useDashboard } from "./hooks/useDashboard";
+import { useTheme } from "./hooks/useTheme";
 import type { DashboardView, TimeRange } from "./types/dashboard";
 
 export function App() {
@@ -14,6 +15,7 @@ export function App() {
   const [range, setRange] = useState<TimeRange>("24H");
   const [view, setView] = useState<DashboardView>("overview");
   const [hudMode, setHudMode] = useState(false);
+  const { theme, toggleTheme } = useTheme();
   const {
     snapshot,
     connection,
@@ -35,6 +37,8 @@ export function App() {
           history={history}
           range={range}
           connection={connection}
+          theme={theme}
+          onToggleTheme={toggleTheme}
           onRangeChange={setRange}
           onExit={() => setHudMode(false)}
         />
@@ -48,6 +52,8 @@ export function App() {
         currentView={view}
         connection={connection}
         range={range}
+        theme={theme}
+        onToggleTheme={toggleTheme}
         onNavigate={setView}
         onRangeChange={setRange}
         onEnterHud={() => setHudMode(true)}

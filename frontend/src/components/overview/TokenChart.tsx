@@ -486,7 +486,7 @@ export function TokenChart({
                     y1={0}
                     x2={activeLinePt.x}
                     y2={250}
-                    stroke="rgba(255,255,255,0.32)"
+                    stroke="var(--v-svg-scrubber)"
                     strokeDasharray="3 3"
                     vectorEffect="non-scaling-stroke"
                   />

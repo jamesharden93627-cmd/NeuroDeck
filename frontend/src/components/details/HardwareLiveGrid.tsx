@@ -249,7 +249,7 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
               </linearGradient>
             </defs>
             {[0.25, 0.5, 0.75].map((r) => (
-              <line key={r} x1={0} y1={r * diskH} x2={diskW} y2={r * diskH} stroke="rgba(255,255,255,0.05)" />
+              <line key={r} x1={0} y1={r * diskH} x2={diskW} y2={r * diskH} stroke="var(--v-svg-grid)" />
             ))}
             <path d={readAreaD} fill={`url(#hw-disk-read-${uid})`} />
             <path d={readLineD} fill="none" stroke="#06b6d4" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
@@ -370,7 +370,7 @@ function TaskMgrChartCard({
                 y1={y}
                 x2={width}
                 y2={y}
-                stroke="rgba(255,255,255,0.055)"
+                stroke="var(--v-svg-grid)"
                 strokeWidth="1"
               />
             );
@@ -386,7 +386,7 @@ function TaskMgrChartCard({
                 y1={0}
                 x2={x}
                 y2={height}
-                stroke="rgba(255,255,255,0.04)"
+                stroke="var(--v-svg-grid-v)"
                 strokeWidth="1"
               />
             );
@@ -411,7 +411,7 @@ function TaskMgrChartCard({
                 y1={0}
                 x2={hoverPt.x}
                 y2={height}
-                stroke="rgba(255,255,255,0.35)"
+                stroke="var(--v-svg-scrubber)"
                 strokeDasharray="2 2"
                 vectorEffect="non-scaling-stroke"
               />

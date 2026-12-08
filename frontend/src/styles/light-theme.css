@@ -1,0 +1,425 @@
+/* ==========================================================================
+   NeuroDeck Theme Toggle Button & Porcelain Light Mode ([data-theme="light"])
+   Crafted for high readability, zero glare, and crisp elevation contrast
+   across Overview, Cockpit, Hardware, Operations, and HUD views.
+   ========================================================================== */
+
+:root {
+  --v-svg-track: rgba(255, 255, 255, 0.08);
+  --v-svg-tick: rgba(255, 255, 255, 0.22);
+  --v-svg-tick-minor: rgba(255, 255, 255, 0.08);
+  --v-svg-grid: rgba(255, 255, 255, 0.06);
+  --v-svg-grid-v: rgba(255, 255, 255, 0.04);
+  --v-svg-scrubber: rgba(255, 255, 255, 0.35);
+}
+
+.theme-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--v-border);
+  background: transparent;
+  color: var(--v-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.theme-toggle-btn:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--v-ink);
+  border-color: var(--v-border-hover);
+}
+
+/* ==========================================================================
+   Light Theme Token Overrides
+   ========================================================================== */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Vitals design tokens — Cool Porcelain Canvas + Pure White Elevated Cards */
+  --v-bg: #f3f5f8;
+  --v-card: #ffffff;
+  --v-card-hover: #fbfcfe;
+  --v-card-active: #ffffff;
+  --v-card-hi: #edf1f7;
+  --v-raised: #e6ecf4;
+
+  --v-border: rgba(15, 23, 42, 0.09);
+  --v-border-hover: rgba(15, 23, 42, 0.18);
+  --v-border-active: rgba(15, 23, 42, 0.28);
+
+  --v-ink: #0f172a;
+  --v-ink-2: #475569;
+  --v-ink-3: #64748b;
+  --v-ink-muted: #94a3b8;
+
+  /* High-contrast light-mode semantic palette */
+  --v-cyan: #0891b2;
+  --v-purple: #7c3aed;
+  --v-amber: #d97706;
+  --v-coral: #e11d48;
+  --v-pink: #db2777;
+  --v-green: #16a34a;
+  --v-blue: #2563eb;
+  --v-orange: #ea580c;
+  --v-red: #dc2626;
+
+  /* SVG chart & gauge tokens */
+  --v-svg-track: rgba(15, 23, 42, 0.09);
+  --v-svg-tick: rgba(15, 23, 42, 0.24);
+  --v-svg-tick-minor: rgba(15, 23, 42, 0.1);
+  --v-svg-grid: rgba(15, 23, 42, 0.07);
+  --v-svg-grid-v: rgba(15, 23, 42, 0.045);
+  --v-svg-scrubber: rgba(15, 23, 42, 0.35);
+
+  /* Legacy global.css / operations.css / redesign.css tokens */
+  color: #0f172a;
+  background: #f3f5f8;
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface-raised: #f8fafc;
+  --surface-soft: #eef2f7;
+  --line: rgba(15, 23, 42, 0.1);
+  --line-strong: rgba(15, 23, 42, 0.18);
+  --text: #0f172a;
+  --muted: #64748b;
+  --muted-bright: #475569;
+  --cyan: #0891b2;
+  --cyan-soft: rgba(8, 145, 178, 0.1);
+  --amber: #d97706;
+  --green: #16a34a;
+  --red: #dc2626;
+}
+
+:root[data-theme="light"] body {
+  background:
+    radial-gradient(circle at 76% -10%, rgba(8, 145, 178, 0.06), transparent 34rem),
+    var(--v-bg);
+}
+
+/* Header & Navigation */
+:root[data-theme="light"] .vitals-header {
+  background: rgba(243, 245, 248, 0.88);
+  border-bottom-color: var(--v-border);
+}
+
+:root[data-theme="light"] .vitals-tabs,
+:root[data-theme="light"] .range-picker,
+:root[data-theme="light"] .chart-mode-toggle,
+:root[data-theme="light"] .ollama-feed-tabs {
+  background: rgba(15, 23, 42, 0.05);
+  border-color: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .vitals-tab-indicator,
+:root[data-theme="light"] .range-btn.is-active,
+:root[data-theme="light"] .chart-mode-btn.is-active,
+:root[data-theme="light"] .ollama-feed-tab.is-active {
+  background: #ffffff;
+  color: var(--v-ink);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12), inset 0 0 0 1px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] .theme-toggle-btn:hover,
+:root[data-theme="light"] .lang-btn:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--v-ink);
+}
+
+:root[data-theme="light"] .hud-launch-btn {
+  background: rgba(8, 145, 178, 0.1);
+  border-color: rgba(8, 145, 178, 0.28);
+  color: #0e7490;
+}
+
+:root[data-theme="light"] .hud-launch-btn:hover {
+  background: #0891b2;
+  border-color: #0891b2;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .status-badge {
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.25);
+  color: #15803d;
+}
+
+/* Elevated White Card Shadows */
+:root[data-theme="light"] .vitals-card,
+:root[data-theme="light"] .inspector-panel,
+:root[data-theme="light"] .worth-a-look,
+:root[data-theme="light"] .cost-panel,
+:root[data-theme="light"] .cockpit-card,
+:root[data-theme="light"] .cockpit-res-block,
+:root[data-theme="light"] .ollama-requests-panel,
+:root[data-theme="light"] .ollama-models-panel,
+:root[data-theme="light"] .hw-sensor-item,
+:root[data-theme="light"] .hw-taskmgr-card,
+:root[data-theme="light"] .hw-disk-card,
+:root[data-theme="light"] .hud-card,
+:root[data-theme="light"] .vitals-app .panel {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.03);
+}
+
+:root[data-theme="light"] .vitals-card:hover {
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .vitals-card.is-selected {
+  box-shadow: 0 0 0 1px var(--card-tint, var(--v-cyan)), 0 6px 18px rgba(15, 23, 42, 0.09);
+}
+
+/* Subtle Inner Surfaces & Dividers */
+:root[data-theme="light"] .vitals-card-stats,
+:root[data-theme="light"] .cockpit-mini-row,
+:root[data-theme="light"] .hud-mini-stats,
+:root[data-theme="light"] .omc-meta {
+  border-top-color: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .mini-dial-item,
+:root[data-theme="light"] .cost-kpi-tile,
+:root[data-theme="light"] .cost-provider-chip,
+:root[data-theme="light"] .ollama-model-card,
+:root[data-theme="light"] .cc-runtime-split,
+:root[data-theme="light"] .inspector-stat-tile,
+:root[data-theme="light"] .worth-item,
+:root[data-theme="light"] .inspector-session-item,
+:root[data-theme="light"] .vitals-app .codex-ledger-panel .codex-ledger-subpanel {
+  background: #f8fafc !important;
+  border-color: rgba(15, 23, 42, 0.08) !important;
+}
+
+:root[data-theme="light"] .ollama-model-card.is-loaded {
+  background: rgba(8, 145, 178, 0.06) !important;
+  border-color: rgba(8, 145, 178, 0.32) !important;
+}
+
+:root[data-theme="light"] .hw-taskmgr-canvas,
+:root[data-theme="light"] .hud-hw-svg,
+:root[data-theme="light"] .cost-settings-box,
+:root[data-theme="light"] .ops-drawer-snippet {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .cockpit-progress-track,
+:root[data-theme="light"] .hw-taskmgr-bar,
+:root[data-theme="light"] .hud-bar-track,
+:root[data-theme="light"] .cc-runtime-track,
+:root[data-theme="light"] .segmented-track,
+:root[data-theme="light"] .vitals-app .ledger-rank-track {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+/* Badges & Status Pills — High Contrast on White */
+:root[data-theme="light"] .card-delta-badge.is-positive {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+:root[data-theme="light"] .card-delta-badge.is-live {
+  background: rgba(8, 145, 178, 0.12);
+  border-color: rgba(8, 145, 178, 0.35);
+  color: #0e7490;
+}
+
+:root[data-theme="light"] .card-delta-badge.is-neutral,
+:root[data-theme="light"] .cockpit-meta-chip,
+:root[data-theme="light"] .omc-badge,
+:root[data-theme="light"] .worth-filter-count,
+:root[data-theme="light"] .ollama-feed-tab span {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--v-ink-2);
+}
+
+:root[data-theme="light"] .cockpit-meta-chip.is-accent,
+:root[data-theme="light"] .cockpit-pill.is-live,
+:root[data-theme="light"] .omc-badge.is-resident,
+:root[data-theme="light"] .cc-inline-tag.is-local,
+:root[data-theme="light"] .hud-tag {
+  background: rgba(8, 145, 178, 0.11);
+  border-color: rgba(8, 145, 178, 0.3);
+  color: #0e7490;
+}
+
+:root[data-theme="light"] .cc-inline-tag.is-cloud {
+  background: rgba(225, 29, 72, 0.1);
+  border-color: rgba(225, 29, 72, 0.28);
+  color: #be123c;
+}
+
+:root[data-theme="light"] .cockpit-proxy-code,
+:root[data-theme="light"] .ollama-requests-scroll .speed-cell,
+:root[data-theme="light"] .ops-drawer-kpis strong.is-cyan,
+:root[data-theme="light"] .hud-accent-val,
+:root[data-theme="light"] .cost-kpi-tile.is-local strong,
+:root[data-theme="light"] .cost-provider-chip strong.is-local,
+:root[data-theme="light"] .cost-provider-chip em.is-local {
+  color: #0e7490;
+}
+
+:root[data-theme="light"] .cost-kpi-tile.is-cache strong,
+:root[data-theme="light"] .cost-provider-chip em,
+:root[data-theme="light"] .req-status-pill.is-ok,
+:root[data-theme="light"] .ollama-action-toast.is-ok,
+:root[data-theme="light"] .hud-conn {
+  color: #15803d;
+}
+
+:root[data-theme="light"] .req-status-pill.is-warn,
+:root[data-theme="light"] .omc-unload-btn,
+:root[data-theme="light"] .badge-inference-active {
+  background: rgba(217, 119, 6, 0.12);
+  border-color: rgba(217, 119, 6, 0.32);
+  color: #b45309;
+}
+
+:root[data-theme="light"] .req-status-pill.is-err,
+:root[data-theme="light"] .ollama-action-toast.is-err,
+:root[data-theme="light"] .cockpit-pill.is-offline {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.28);
+  color: #b91c1c;
+}
+
+:root[data-theme="light"] .cockpit-copy-btn,
+:root[data-theme="light"] .ollama-action-btn,
+:root[data-theme="light"] .cost-settings-btn,
+:root[data-theme="light"] .ollama-ops-link {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.14);
+  color: var(--v-ink);
+}
+
+:root[data-theme="light"] .ollama-action-btn.is-primary {
+  background: #0891b2;
+  border-color: #0891b2;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .ollama-action-btn.is-primary:hover:not(:disabled) {
+  background: #0e7490;
+  border-color: #0e7490;
+}
+
+:root[data-theme="light"] .btn-vitals-primary {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .btn-vitals-primary:hover {
+  background: #1e293b;
+}
+
+:root[data-theme="light"] .btn-vitals-quiet {
+  background: #f1f5f9;
+  color: var(--v-ink);
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+/* Tooltips & Popovers */
+:root[data-theme="light"] .sparkline-tooltip,
+:root[data-theme="light"] .inspector-chart-tooltip,
+:root[data-theme="light"] .cockpit-curve-tooltip,
+:root[data-theme="light"] .token-chart-tooltip {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+  color: var(--v-ink);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="light"] .cockpit-curve-tooltip strong {
+  color: #0e7490;
+}
+
+/* Tables & Hover Rows */
+:root[data-theme="light"] .ollama-requests-scroll td,
+:root[data-theme="light"] .vitals-app .signals-scroll td,
+:root[data-theme="light"] .vitals-app .ledger-rank-row {
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .ollama-requests-scroll tr:hover td,
+:root[data-theme="light"] .vitals-app .signals-scroll tr:hover td,
+:root[data-theme="light"] .ops-clickable-row:hover td {
+  background: rgba(15, 23, 42, 0.03);
+}
+
+:root[data-theme="light"] .ops-clickable-row.is-selected td {
+  background: rgba(8, 145, 178, 0.09);
+}
+
+/* Operations View & Slide-Out Drawer */
+:root[data-theme="light"] .ops-button.primary {
+  background: #0891b2;
+  border-color: #0891b2;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .ops-drawer-backdrop {
+  background: rgba(15, 23, 42, 0.34);
+}
+
+:root[data-theme="light"] .ops-drawer {
+  background: #ffffff;
+  border-left-color: rgba(15, 23, 42, 0.12);
+  box-shadow: -12px 0 36px rgba(15, 23, 42, 0.14);
+}
+
+:root[data-theme="light"] .ops-drawer-close {
+  background: #f1f5f9;
+  color: var(--v-ink);
+}
+
+:root[data-theme="light"] .ops-drawer-snippet code {
+  color: #0e7490;
+}
+
+:root[data-theme="light"] .ops-drawer-meta > div {
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+}
+
+/* HUD Secondary-Monitor Light Mode */
+:root[data-theme="light"] .hud-shell {
+  background: radial-gradient(circle at 20% 0%, rgba(8, 145, 178, 0.08), transparent 45%), var(--v-bg);
+}
+
+:root[data-theme="light"] .hud-topbar {
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .hud-model-pill {
+  background: #f1f5f9;
+  color: var(--v-ink-2);
+}
+
+:root[data-theme="light"] .hud-exit-btn {
+  background: #f1f5f9;
+  color: var(--v-ink);
+}
+
+:root[data-theme="light"] .hud-exit-btn:hover {
+  background: rgba(220, 38, 38, 0.1);
+  border-color: rgba(220, 38, 38, 0.3);
+  color: #b91c1c;
+}
+
+/* Breadcrumb & Misc Text Polish */
+:root[data-theme="light"] .vitals-breadcrumb .breadcrumb-btn:hover {
+  background: rgba(8, 145, 178, 0.1);
+  color: #0e7490;
+  text-shadow: none;
+}
+
+:root[data-theme="light"] .cost-defaults-tags code {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  color: var(--v-ink-2);
+}

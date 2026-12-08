@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { ThemeMode } from "../../hooks/useTheme";
 import type { ConnectionState, DashboardView, TimeRange } from "../../types/dashboard";
 import {
   AnalyticsIcon,
@@ -15,6 +16,8 @@ interface VitalsHeaderProps {
   currentView: DashboardView;
   connection: ConnectionState;
   range: TimeRange;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onNavigate: (view: DashboardView) => void;
   onRangeChange: (range: TimeRange) => void;
   onEnterHud?: () => void;
@@ -39,6 +42,8 @@ export function VitalsHeader({
   currentView,
   connection,
   range,
+  theme,
+  onToggleTheme,
   onNavigate,
   onRangeChange,
   onEnterHud,
@@ -193,6 +198,34 @@ export function VitalsHeader({
             <span>{isZh ? "HUD 副屏" : "HUD"}</span>
           </button>
         ) : null}
+
+        <button
+          type="button"
+          className="theme-toggle-btn"
+          onClick={onToggleTheme}
+          title={
+            theme === "dark"
+              ? isZh
+                ? "切换为明亮模式"
+                : "Switch to Light Mode"
+              : isZh
+                ? "切换为暗黑模式"
+                : "Switch to Dark Mode"
+          }
+          aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+        >
+          {theme === "dark" ? (
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          )}
+          <span>{theme === "dark" ? (isZh ? "明亮" : "Light") : isZh ? "暗黑" : "Dark"}</span>
+        </button>
 
         <button
           type="button"
