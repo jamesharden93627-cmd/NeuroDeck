@@ -39,11 +39,12 @@ export function VitalsOverview({
   const agTotal = getRangeTokenTotal(ag, range);
   const combTotal = olTotal + codexTotal + agTotal;
 
+  const olUsage = getRangeUsage(ol, range);
   const codexUsage = getRangeUsage(codex, range);
   const agUsage = getRangeUsage(ag, range);
 
-  // 提取各指标的历史波形数据
-  const ollamaSpark = history.map((p) => (p.ollama_tokens_per_second > 0 ? p.ollama_tokens_per_second : p.ollama_tokens));
+  // 提取各指标的历史波形数据（保持与主指标一致的量纲）
+  const ollamaSpark = history.map((p) => p.ollama_tokens ?? 0);
   const codexSpark = history.map((p) => p.codex_tokens ?? 0);
   const agSpark = history.map((p) => p.antigravity_tokens ?? 0);
   const gpuSpark = history.map((p) => p.gpu_usage ?? 0);
@@ -52,31 +53,49 @@ export function VitalsOverview({
     (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0)
   );
 
-  const isInferenceActive = ol.tokens_per_second > 0 || (ag.online && ag.status === "active");
+  const isOllamaStreaming = ol.tokens_per_second > 0 || ol.inflight_requests > 0;
+  const isInferenceActive = isOllamaStreaming || (ag.online && ag.status === "active");
+
+  const ollamaDelta = isOllamaStreaming
+    ? {
+        text: `${ol.metric_precision === "estimated" ? "~" : ""}${ol.tokens_per_second.toFixed(1)} T/s`,
+        positive: true,
+        live: true,
+      }
+    : ol.online
+      ? ol.last_tokens_per_second > 0
+        ? { text: `${isZh ? "上次" : "LAST"} ${ol.last_tokens_per_second.toFixed(1)} T/s` }
+        : { text: "READY" }
+      : { text: "OFFLINE" };
 
   return (
     <div className="vitals-master-detail">
       {/* 左栏：2×3 六宫格核心指标卡 + Worth a Look 动态流 */}
       <section className="vitals-left-col">
         <div className="vitals-grid-6">
-          {/* 1. Ollama 卡片 */}
+          {/* 1. Ollama 卡片（与 Codex / Antigravity 对齐总量口径，速率通过动态胶囊呈现） */}
           <VitalsCard
             cardKey="ollama"
             title="OLLAMA"
             icon={<ModelIcon />}
             subtitle={ol.model || (isZh ? "本地推理服务" : "Local Inference Engine")}
-            figureValue={ol.tokens_per_second.toFixed(1)}
-            figureUnit="T/s"
-            statusState={ol.online ? (ol.tokens_per_second > 0 ? "active" : "idle") : "offline"}
-            delta={ol.tokens_per_second > 0 ? { text: "LIVE", positive: true } : (ol.online ? { text: "READY" } : { text: "OFFLINE" })}
-            sparklineUnit="T/s"
+            figureValue={formatCompact(olTotal)}
+            figureUnit="Tokens"
+            statusState={ol.online ? (isOllamaStreaming ? "active" : "idle") : "offline"}
+            delta={ollamaDelta}
+            sparklineUnit="Tokens"
             stats={[
-              { label: isZh ? "今日产出" : "Today", value: formatCompact(ol.total_tokens) },
-              { label: isZh ? "状态" : "Status", value: ol.status.toUpperCase() },
-              {
-                label: isZh ? "上下文" : "Context",
-                value: `${formatPercent(ol.context_used, ol.context_size).toFixed(0)}%`,
-              },
+              { label: isZh ? "输入" : "Input", value: formatCompact(olUsage.input_tokens) },
+              { label: isZh ? "输出" : "Output", value: formatCompact(olUsage.output_tokens) },
+              ol.context_size > 0
+                ? {
+                    label: isZh ? "上下文" : "Context",
+                    value: `${formatPercent(ol.context_used, ol.context_size).toFixed(0)}%`,
+                  }
+                : {
+                    label: isZh ? "请求" : "Reqs",
+                    value: olUsage.interactions,
+                  },
             ]}
             sparklineValues={ollamaSpark}
             tintColor="var(--v-cyan)"
@@ -144,7 +163,7 @@ export function VitalsOverview({
             figureValue={hw.gpu_usage}
             figureUnit="%"
             statusState={hw.gpu_available ? "active" : "offline"}
-            delta={isInferenceActive ? { text: "⚡ AI ACTIVE", positive: true } : (hw.gpu_temperature_c !== null ? { text: `${hw.gpu_temperature_c}°C`, positive: hw.gpu_temperature_c < 75 } : { text: "READY" })}
+            delta={isInferenceActive ? { text: "AI ACTIVE", positive: true, live: true } : (hw.gpu_temperature_c !== null ? { text: `${hw.gpu_temperature_c}°C`, positive: hw.gpu_temperature_c < 75 } : { text: "READY" })}
             sparklineUnit="%"
             stats={[
               { label: isZh ? "显存占用" : "VRAM", value: `${hw.vram_used_gb.toFixed(1)}G` },

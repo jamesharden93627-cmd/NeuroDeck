@@ -488,9 +488,30 @@ html, body {
   color: #4ade80;
 }
 
+.card-delta-badge.is-live {
+  background: rgba(6, 182, 212, 0.16);
+  border: 1px solid rgba(6, 182, 212, 0.4);
+  color: #22d3ee;
+  font-family: var(--v-font-mono);
+  box-shadow: 0 0 10px rgba(6, 182, 212, 0.22);
+  animation: pulseLiveBadge 1.8s ease-in-out infinite;
+}
+
+@keyframes pulseLiveBadge {
+  0%, 100% {
+    box-shadow: 0 0 6px rgba(6, 182, 212, 0.18);
+    border-color: rgba(6, 182, 212, 0.35);
+  }
+  50% {
+    box-shadow: 0 0 14px rgba(6, 182, 212, 0.45);
+    border-color: rgba(34, 211, 238, 0.72);
+  }
+}
+
 .card-delta-badge.is-neutral {
   background: rgba(255, 255, 255, 0.06);
   color: var(--v-ink-2);
+  font-family: var(--v-font-mono);
 }
 
 /* Sparkline Scrubber & Interactive Tooltip */
@@ -2073,3 +2094,859 @@ html, body {
   }
 }
 
+
+
+/* ==========================================================================
+   Ollama Inference Cockpit (Arc Speed Gauge + Live Curve + Resource Strip)
+   ========================================================================== */
+.ollama-cockpit {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ollama-cockpit-grid {
+  display: grid;
+  grid-template-columns: minmax(320px, 0.95fr) minmax(0, 1.35fr);
+  gap: 14px;
+}
+
+.cockpit-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 20px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  border-radius: 14px;
+  min-width: 0;
+}
+
+.cockpit-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cockpit-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: var(--v-ink-2);
+  text-transform: uppercase;
+}
+
+.cockpit-eyebrow svg {
+  color: var(--v-cyan);
+  flex-shrink: 0;
+}
+
+.cockpit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: var(--v-font-mono);
+  letter-spacing: 0.03em;
+}
+
+.cockpit-pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.cockpit-pill.is-live {
+  background: rgba(6, 182, 212, 0.15);
+  border: 1px solid rgba(6, 182, 212, 0.38);
+  color: #22d3ee;
+}
+
+.cockpit-pill.is-live .cockpit-pill-dot {
+  background: #22d3ee;
+  box-shadow: 0 0 8px #22d3ee;
+  animation: pulse-glow 1.5s infinite;
+}
+
+.cockpit-pill.is-idle {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--v-border);
+  color: var(--v-ink-2);
+}
+
+.cockpit-pill.is-idle .cockpit-pill-dot {
+  background: #22c55e;
+}
+
+.cockpit-pill.is-offline {
+  background: rgba(239, 68, 68, 0.1);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #f87171;
+}
+
+.cockpit-pill.is-offline .cockpit-pill-dot {
+  background: #ef4444;
+}
+
+/* Arc Speed Gauge */
+.cockpit-gauge-wrap {
+  position: relative;
+  width: 100%;
+  max-width: 280px;
+  margin: 0 auto;
+}
+
+.cockpit-gauge-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.gauge-bound-label {
+  fill: var(--v-ink-3);
+  font-size: 10px;
+  font-family: var(--v-font-mono);
+}
+
+.cockpit-gauge-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 22px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.cockpit-gauge-value {
+  font-family: var(--v-font-mono);
+  font-size: 40px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cockpit-gauge-value.is-live {
+  color: var(--v-ink);
+  text-shadow: 0 0 22px rgba(6, 182, 212, 0.35);
+}
+
+.cockpit-gauge-value.is-idle {
+  color: var(--v-ink-2);
+}
+
+.cockpit-gauge-unit {
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--v-ink-3);
+}
+
+.cockpit-gauge-hint {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--v-cyan);
+  font-family: var(--v-font-mono);
+  opacity: 0.88;
+}
+
+.cockpit-mini-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.cockpit-mini-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  text-align: center;
+}
+
+.cockpit-mini-item span {
+  font-size: 10.5px;
+  color: var(--v-ink-3);
+}
+
+.cockpit-mini-item strong {
+  font-family: var(--v-font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--v-ink);
+}
+
+/* Speed Curve Card */
+.cockpit-curve-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cockpit-meta-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--v-border);
+  font-family: var(--v-font-mono);
+  font-size: 10.5px;
+  color: var(--v-ink-2);
+}
+
+.cockpit-meta-chip.is-accent {
+  background: rgba(6, 182, 212, 0.12);
+  border-color: rgba(6, 182, 212, 0.3);
+  color: #22d3ee;
+  font-weight: 600;
+}
+
+.cockpit-curve-wrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 185px;
+  display: flex;
+  align-items: stretch;
+}
+
+.cockpit-curve-svg {
+  width: 100%;
+  height: 100%;
+  min-height: 185px;
+  cursor: crosshair;
+}
+
+.curve-axis-label {
+  fill: var(--v-ink-3);
+  font-size: 9.5px;
+  font-family: var(--v-font-mono);
+}
+
+.cockpit-curve-tooltip {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(18, 19, 24, 0.94);
+  border: 1px solid rgba(6, 182, 212, 0.38);
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 5;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.cockpit-curve-tooltip strong {
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  color: #22d3ee;
+}
+
+.cockpit-curve-tooltip span {
+  font-size: 10px;
+  color: var(--v-ink-2);
+}
+
+/* Unified Resource Bar */
+.cockpit-resource-bar {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+}
+
+.cockpit-res-block {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 16px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  border-radius: 12px;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  min-width: 0;
+}
+
+.cockpit-res-block.is-clickable {
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cockpit-res-block.is-clickable:hover {
+  background: var(--v-card-hover);
+  border-color: var(--v-border-hover);
+}
+
+.cockpit-res-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cockpit-res-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--v-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cockpit-res-num {
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v-ink);
+  white-space: nowrap;
+}
+
+.cockpit-proxy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cockpit-proxy-code {
+  font-family: var(--v-font-mono);
+  font-size: 12px;
+  color: #22d3ee;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cockpit-copy-btn {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--v-ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+
+.cockpit-copy-btn:hover {
+  background: rgba(6, 182, 212, 0.14);
+  border-color: rgba(6, 182, 212, 0.35);
+  color: var(--v-ink);
+}
+
+.cockpit-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.cockpit-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.cockpit-progress-fill.is-cyan {
+  background: linear-gradient(90deg, #0ea5e9, #06b6d4);
+}
+
+.cockpit-progress-fill.is-emerald {
+  background: linear-gradient(90deg, #10b981, #22c55e);
+}
+
+.cockpit-progress-fill.is-warn {
+  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+}
+
+.cockpit-progress-fill.is-danger {
+  background: linear-gradient(90deg, #ef4444, #f87171);
+}
+
+/* Ollama Feed Tabs & Proxy Requests Table */
+.ollama-feed-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ollama-feed-tabs {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 3px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--v-border);
+  border-radius: 9px;
+}
+
+.ollama-feed-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v-ink-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ollama-feed-tab span {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+}
+
+.ollama-feed-tab:hover {
+  color: var(--v-ink);
+}
+
+.ollama-feed-tab.is-active {
+  background: var(--v-card-hi);
+  color: var(--v-ink);
+  font-weight: 600;
+}
+
+.ollama-requests-panel {
+  display: flex;
+  flex-direction: column;
+  padding: 16px 18px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  border-radius: 14px;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.ollama-requests-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ollama-requests-head h2 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--v-ink);
+}
+
+.ollama-requests-head span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--v-ink-3);
+}
+
+.ollama-ops-link {
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--v-cyan);
+  border-radius: 7px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.ollama-ops-link:hover {
+  background: rgba(6, 182, 212, 0.12);
+  border-color: rgba(6, 182, 212, 0.35);
+}
+
+.ollama-requests-empty {
+  padding: 28px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--v-ink-3);
+}
+
+.ollama-requests-scroll {
+  overflow-x: auto;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.ollama-requests-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.ollama-requests-scroll th {
+  position: sticky;
+  top: 0;
+  background: var(--v-card);
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--v-ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--v-border);
+}
+
+.ollama-requests-scroll td {
+  padding: 8px 10px;
+  font-size: 11.5px;
+  color: var(--v-ink);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  vertical-align: middle;
+}
+
+.ollama-requests-scroll tr:hover td {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.ollama-requests-scroll .mono-cell {
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ollama-requests-scroll .speed-cell {
+  color: #22d3ee;
+  font-weight: 600;
+}
+
+.ollama-requests-scroll .token-sep {
+  color: var(--v-ink-3);
+}
+
+.ollama-requests-scroll .model-cell {
+  max-width: 170px;
+}
+
+.ollama-requests-scroll .model-cell span {
+  display: block;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ollama-requests-scroll .model-cell small {
+  display: block;
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+  color: var(--v-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.req-status-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  font-family: var(--v-font-mono);
+}
+
+.req-status-pill.is-ok {
+  background: rgba(34, 197, 94, 0.12);
+  color: #4ade80;
+}
+
+.req-status-pill.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+}
+
+.req-status-pill.is-err {
+  background: rgba(239, 68, 68, 0.14);
+  color: #f87171;
+}
+
+/* ==========================================================================
+   Hardware Live Telemetry (Sensor Strip + 2x2 Synchronized Task Manager Grid)
+   ========================================================================== */
+.hw-live-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.hw-sensor-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.hw-sensor-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 16px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  border-radius: 12px;
+}
+
+.hw-sensor-item span {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--v-ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.hw-sensor-item strong {
+  font-family: var(--v-font-mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--v-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-sensor-item strong.is-warn {
+  color: #fbbf24;
+}
+
+.hw-sensor-item strong.is-danger {
+  color: #f87171;
+}
+
+.hw-taskmgr-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.hw-taskmgr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  border-radius: 14px;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.hw-taskmgr-card:hover {
+  border-color: var(--v-border-hover);
+  background: var(--v-card-hover);
+}
+
+.hw-taskmgr-card.is-warn {
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.hw-taskmgr-card.is-danger {
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.hw-taskmgr-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.hw-taskmgr-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hw-taskmgr-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--v-ink);
+}
+
+.hw-taskmgr-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.hw-taskmgr-sub {
+  font-size: 11px;
+  color: var(--v-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-taskmgr-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.hw-taskmgr-readout strong {
+  font-family: var(--v-font-mono);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-taskmgr-ts {
+  margin-top: 3px;
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+  color: var(--v-ink-3);
+}
+
+.hw-taskmgr-bar {
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.hw-taskmgr-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s ease, background-color 0.2s ease;
+}
+
+.hw-taskmgr-canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px 4px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.hw-taskmgr-svg {
+  width: 100%;
+  height: 132px;
+  display: block;
+  cursor: crosshair;
+}
+
+.hw-taskmgr-axis {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--v-font-mono);
+  font-size: 9.5px;
+  color: var(--v-ink-3);
+}
+
+/* ==========================================================================
+   Collapsible Accounting Strip (Codex / Antigravity)
+   ========================================================================== */
+.vitals-app .accounting-strip.is-collapsible {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.accounting-toggle-bar {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 18px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.accounting-toggle-bar:hover {
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.accounting-toggle-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.accounting-toggle-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v-ink-2);
+}
+
+.accounting-inline-summary {
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  color: var(--v-ink-3);
+}
+
+.accounting-toggle-cta {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--v-ink-2);
+  white-space: nowrap;
+}
+
+.accounting-expanded-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--v-border);
+}
+
+@media (max-width: 1024px) {
+  .ollama-cockpit-grid,
+  .cockpit-resource-bar,
+  .hw-taskmgr-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .hw-sensor-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .hw-sensor-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

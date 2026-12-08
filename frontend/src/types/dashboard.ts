@@ -119,3 +119,30 @@ export interface UsageBreakdown {
 export type TimeRange = "24H" | "7D" | "30D";
 export type DashboardView = "overview" | "ollama" | "codex" | "antigravity" | "hardware" | "operations";
 
+export interface OllamaRequestRecord {
+  timestamp: string;
+  request_id: string;
+  endpoint: string;
+  model: string;
+  prompt_tokens: number | null;
+  completion_tokens: number | null;
+  tokens_per_second: number | null;
+  status: string;
+  http_status: number | null;
+  metric_precision: string;
+  error_type: string | null;
+}
+
+export interface OllamaProxyStatus {
+  proxy_url: string;
+  upstream_url: string;
+  requests_today: number;
+  total_tokens: number;
+  tokens_7d: number;
+  tokens_30d: number;
+  last_request_at: string | null;
+  inflight_requests: number;
+  live_output_tokens: number;
+  metric_precision: string;
+}
+

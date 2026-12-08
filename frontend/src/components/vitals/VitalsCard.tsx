@@ -17,7 +17,7 @@ export interface VitalsCardProps {
   sparklineValues: number[];
   tintColor: string;
   statusState?: "active" | "idle" | "offline";
-  delta?: { text: string; positive?: boolean };
+  delta?: { text: string; positive?: boolean; live?: boolean };
   sparklineUnit?: string;
   formatSparkline?: (val: number) => string;
   isSelected?: boolean;
@@ -71,7 +71,7 @@ export function VitalsCard({
         <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
           {delta && (
             <span
-              className={`card-delta-badge ${delta.positive ? "is-positive" : "is-neutral"}`}
+              className={`card-delta-badge ${delta.live ? "is-live" : delta.positive ? "is-positive" : "is-neutral"}`}
             >
               {delta.text}
             </span>

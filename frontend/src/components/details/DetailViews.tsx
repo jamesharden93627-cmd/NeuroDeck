@@ -1,14 +1,17 @@
-import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
+import { useState } from "react";
+import type { AccountingSummary, DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
 import { useTranslation } from "react-i18next";
-import { Sparkline } from "../common/Sparkline";
+import { useOllamaRequests } from "../../hooks/useOllamaRequests";
 import { StatusDot } from "../common/StatusDot";
 import { SignalsTable } from "../overview/SignalsTable";
-import { TelemetryBand } from "../overview/TelemetryBand";
 import { TokenChart } from "../overview/TokenChart";
 import { AntigravityAnalytics } from "./AntigravityAnalytics";
 import { CodexAnalytics } from "./CodexAnalytics";
+import { HardwareLiveGrid } from "./HardwareLiveGrid";
+import { OllamaCockpit } from "./OllamaCockpit";
+import { OllamaRequestsTable } from "./OllamaRequestsTable";
 
 interface DetailProps {
   snapshot: OverviewSnapshot;
@@ -91,19 +94,96 @@ function DetailHero({
   );
 }
 
-/** 功能：展示 Ollama 驻留状态、代理接入说明以及真实请求级 token 指标。 */
-export function OllamaDetail({ snapshot, tokenActivity, range, activityLoading, onNavigate }: DetailProps) {
+/** 功能：紧凑可折叠对账条，默认单行节省首屏空间，点击可展开详细核验数据。 */
+function CollapsibleAccountingStrip({
+  title,
+  balanced,
+  accounting,
+  note,
+  retainedTokens,
+}: {
+  title: string;
+  balanced: boolean;
+  accounting?: AccountingSummary;
+  note: string;
+  retainedTokens: number;
+}) {
   const { t, i18n } = useTranslation();
+  const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <section className={`accounting-strip panel is-collapsible${expanded ? " is-expanded" : ""}`} aria-label={title}>
+      <button
+        type="button"
+        className="accounting-toggle-bar"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+      >
+        <div className="accounting-toggle-left">
+          <span className="accounting-toggle-title">{title}</span>
+          <strong className={balanced ? "is-balanced" : "is-pending"}>
+            {t(balanced ? "details.codex.balanced" : "details.codex.pending")}
+          </strong>
+          {accounting ? (
+            <span className="accounting-inline-summary">
+              {isZh ? "采纳" : "Accepted"} {formatCompact(accounting.accepted_tokens)}
+              {" · "}
+              {isZh ? "过滤重复" : "Filtered"} {formatCompact(accounting.duplicate_tokens)}
+            </span>
+          ) : null}
+        </div>
+        <span className="accounting-toggle-cta">
+          {expanded ? (isZh ? "收起明细 ▴" : "Hide ▴") : isZh ? "展开对账明细 ▾" : "Details ▾"}
+        </span>
+      </button>
+
+      {expanded ? (
+        <div className="accounting-expanded-body">
+          <dl>
+            <div>
+              <dt>{t("details.codex.rawTokens")}</dt>
+              <dd title={accounting?.raw_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.raw_tokens) : "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("details.codex.acceptedTokens")}</dt>
+              <dd title={accounting?.accepted_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.accepted_tokens) : "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("details.codex.filteredDuplicates")}</dt>
+              <dd title={accounting?.duplicate_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.duplicate_tokens) : "—"}</dd>
+            </div>
+            <div>
+              <dt>{t("details.codex.duplicateEvents")}</dt>
+              <dd>{accounting?.duplicate_events ?? "—"}</dd>
+            </div>
+          </dl>
+          <small>{note}</small>
+          {retainedTokens > 0 ? <small>{t("usageAudit.retained", { count: retainedTokens.toLocaleString() })}</small> : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** 功能：展示 Ollama 实时推理驾驶舱、驻留状态、范围 Token 账本与最近代理请求流。 */
+export function OllamaDetail({ snapshot, history, tokenActivity, range, activityLoading, onNavigate }: DetailProps) {
+  const { t, i18n } = useTranslation();
+  const [feedTab, setFeedTab] = useState<"requests" | "signals">("requests");
   const ollama = snapshot.ollama;
+  const rangeTotal = getRangeTokenTotal(ollama, range);
   const rangeUsage = getRangeUsage(ollama, range);
   const rangeLabel = range === "24H" ? t("common.today") : range;
   const isStreaming = ollama.metric_precision === "estimated" && ollama.inflight_requests > 0;
-  const proxyUrl = "http://127.0.0.1:11435";
   const signals = snapshot.recent_signals.filter((signal) => signal.source === "OLLAMA");
   const isChinese = i18n.resolvedLanguage?.startsWith("zh");
   const detail = isChinese
     ? t(ollama.online ? "details.ollama.online" : "details.ollama.unavailable")
     : ollama.detail ?? t("details.ollama.unavailable");
+
+  const refreshKey = `${ollama.completed_requests_today ?? 0}-${ollama.inflight_requests}-${ollama.total_tokens}`;
+  const { requests, proxyStatus, loading: reqLoading, error: reqError } = useOllamaRequests(refreshKey, 25);
+
   return (
     <>
       <DetailHero
@@ -113,42 +193,90 @@ export function OllamaDetail({ snapshot, tokenActivity, range, activityLoading, 
         online={ollama.online}
         status={ollama.status}
         onNavigate={onNavigate}
+        badge={isStreaming ? <span className="badge-inference-active">STREAMING · {ollama.inflight_requests}</span> : null}
       >
         <div className={`proxy-card${isStreaming ? " is-streaming" : ""}`} aria-live="polite">
-          <span className="eyeline">{t("details.ollama.baseUrl")}</span>
-          <code>{proxyUrl}</code>
-          <strong>
-            {isStreaming
-              ? t("details.ollama.streaming", { count: ollama.inflight_requests })
-              : ollama.sessions_today
-                ? t("details.ollama.capturing")
-                : t("details.ollama.waiting")}
+          <span className="eyeline">{isChinese ? `${rangeLabel} 累计 Token` : `${rangeLabel} Token Volume`}</span>
+          <strong title={`${rangeTotal.toLocaleString()} Token`}>
+            {formatCompact(rangeTotal)} <small style={{ fontWeight: 500, opacity: 0.75 }}>Tokens</small>
           </strong>
-          <small>{t("details.ollama.routeNote")}</small>
+          <small>
+            {isChinese
+              ? `${rangeLabel} 共 ${rangeUsage.interactions} 次请求 · 精确计量 ${rangeUsage.exact_completions}`
+              : `${rangeUsage.interactions} requests · ${rangeUsage.exact_completions} exact`}
+          </small>
         </div>
       </DetailHero>
+
+      {/* 核心驾驶舱：速度仪表盘 + 速度曲线 + 代理/上下文/VRAM 联动条 */}
+      <OllamaCockpit
+        snapshot={snapshot}
+        history={history}
+        requests={requests}
+        proxyStatus={proxyStatus}
+        range={range}
+        onNavigate={onNavigate}
+      />
+
+      {/* 与 Codex / Antigravity 对齐的 Token 指标条 */}
       <MetricGrid items={[
-        { label: t("details.ollama.inputTokens"), value: formatCompact(rangeUsage.input_tokens), detail: t("details.ollama.rangeExact", { range: rangeLabel }) },
+        {
+          label: isChinese ? `${rangeLabel} 累计 Token` : `${rangeLabel} Total Tokens`,
+          value: formatCompact(rangeTotal),
+          exactValue: rangeTotal,
+          detail: t("details.ollama.rangeExact", { range: rangeLabel }),
+        },
+        {
+          label: t("details.ollama.inputTokens"),
+          value: formatCompact(rangeUsage.input_tokens),
+          exactValue: rangeUsage.input_tokens,
+          detail: t("details.ollama.rangeExact", { range: rangeLabel }),
+        },
         {
           label: `${t("details.ollama.outputTokens")}${isStreaming ? " ~" : ""}`,
           value: `${isStreaming ? "~" : ""}${formatCompact(rangeUsage.output_tokens)}`,
+          exactValue: rangeUsage.output_tokens,
           detail: isStreaming ? t("details.ollama.liveCalibrates", { count: ollama.live_output_tokens }) : t("details.ollama.proxyExact"),
           estimated: isStreaming,
         },
         {
-          label: t("details.ollama.generationSpeed"),
-          value: `${isStreaming ? "~" : ""}${ollama.tokens_per_second.toFixed(1)} t/s`,
-          detail: isStreaming ? t("details.ollama.liveEstimate") : ollama.last_tokens_per_second > 0
-            ? t("details.ollama.idleLast", { speed: ollama.last_tokens_per_second.toFixed(1) })
-            : t("details.ollama.idleNoSpeed"),
-          estimated: isStreaming,
+          label: t("details.ollama.requestsRange", { range: rangeLabel }),
+          value: String(rangeUsage.interactions),
+          detail: t("details.ollama.trackedProxyCounts", { count: rangeUsage.exact_completions }),
         },
-        { label: t("details.ollama.requestsRange", { range: rangeLabel }), value: String(rangeUsage.interactions), detail: t("details.ollama.trackedProxyCounts", { count: rangeUsage.exact_completions }) },
-        { label: t("details.ollama.contextWindow"), value: ollama.context_size > 0 ? formatCompact(ollama.context_size) : "—", detail: t("details.ollama.runtimeLimit") },
       ]} />
+
       <div className="detail-content-grid">
         <TokenChart mode="ollama" activity={tokenActivity} range={range} loading={activityLoading} ollamaSpeed={ollama.tokens_per_second} endTimestamp={snapshot.timestamp} startTimestamp={snapshot.range_starts?.[range]} />
-        <SignalsTable signals={signals} />
+        <div className="ollama-feed-column">
+          <div className="ollama-feed-tabs" role="tablist" aria-label={isChinese ? "Ollama 明细视图切换" : "Ollama feed switcher"}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedTab === "requests"}
+              className={`ollama-feed-tab${feedTab === "requests" ? " is-active" : ""}`}
+              onClick={() => setFeedTab("requests")}
+            >
+              {isChinese ? "代理请求流" : "Proxy Requests"}
+              <span>{requests.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedTab === "signals"}
+              className={`ollama-feed-tab${feedTab === "signals" ? " is-active" : ""}`}
+              onClick={() => setFeedTab("signals")}
+            >
+              {isChinese ? "引擎信号" : "Engine Signals"}
+              <span>{signals.length}</span>
+            </button>
+          </div>
+          {feedTab === "requests" ? (
+            <OllamaRequestsTable requests={requests} loading={reqLoading} error={reqError} onNavigate={onNavigate} />
+          ) : (
+            <SignalsTable signals={signals} />
+          )}
+        </div>
       </div>
     </>
   );
@@ -183,17 +311,13 @@ export function CodexDetail({ snapshot, tokenActivity, range, activityLoading, o
           <small>{t("details.codex.privacy")}</small>
         </div>
       </DetailHero>
-      <section className="accounting-strip panel" aria-label={t("details.codex.accountingTitle")}>
-        <div><span>{t("details.codex.accountingTitle")}</span><strong className={balanced ? "is-balanced" : "is-pending"}>{t(balanced ? "details.codex.balanced" : "details.codex.pending")}</strong></div>
-        <dl>
-          <div><dt>{t("details.codex.rawTokens")}</dt><dd title={accounting?.raw_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.raw_tokens) : "—"}</dd></div>
-          <div><dt>{t("details.codex.acceptedTokens")}</dt><dd title={accounting?.accepted_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.accepted_tokens) : "—"}</dd></div>
-          <div><dt>{t("details.codex.filteredDuplicates")}</dt><dd title={accounting?.duplicate_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.duplicate_tokens) : "—"}</dd></div>
-          <div><dt>{t("details.codex.duplicateEvents")}</dt><dd>{accounting?.duplicate_events ?? "—"}</dd></div>
-        </dl>
-        <small>{t("details.codex.accountingNote", { range: range === "24H" ? t("common.today") : range })}</small>
-        {retainedTokens > 0 ? <small>{t("usageAudit.retained", { count: retainedTokens.toLocaleString() })}</small> : null}
-      </section>
+      <CollapsibleAccountingStrip
+        title={t("details.codex.accountingTitle")}
+        balanced={balanced}
+        accounting={accounting}
+        note={t("details.codex.accountingNote", { range: range === "24H" ? t("common.today") : range })}
+        retainedTokens={retainedTokens}
+      />
       <MetricGrid items={[
         { label: t("details.codex.inputTokens"), value: formatCompact(rangeUsage.input_tokens), detail: t("details.codex.rangeSessions", { range: rangeLabel, count: rangeUsage.interactions }) },
         { label: t("details.codex.outputTokens"), value: formatCompact(rangeUsage.output_tokens), detail: t("details.codex.rangeSessions", { range: rangeLabel, count: rangeUsage.interactions }) },
@@ -211,17 +335,7 @@ export function CodexDetail({ snapshot, tokenActivity, range, activityLoading, o
   );
 }
 
-function HardwareTrend({ label, value, values }: { label: string; value: string; values: number[] }) {
-  return (
-    <article className="hardware-trend panel">
-      <span>{label}</span>
-      <strong>{value}</strong>
-      <Sparkline values={values} />
-    </article>
-  );
-}
-
-/** 功能：集中展示 GPU/CPU/RAM 状态及所选时间范围内的硬件趋势。 */
+/** 功能：集中展示 GPU/VRAM/CPU/RAM 实时 2×2 同步波形及传感器摘要，去除重复卡片。 */
 export function HardwareDetail({ snapshot, history, onNavigate }: DetailProps) {
   const { t } = useTranslation();
   const hardware = snapshot.hardware;
@@ -236,15 +350,9 @@ export function HardwareDetail({ snapshot, history, onNavigate }: DetailProps) {
         online={hardware.gpu_available}
         status={hardware.gpu_available ? "online" : "offline"}
         onNavigate={onNavigate}
-        badge={isInferenceActive ? <span className="badge-inference-active">⚡ INFERENCE ACTIVE</span> : null}
+        badge={isInferenceActive ? <span className="badge-inference-active">INFERENCE ACTIVE</span> : null}
       />
-      <TelemetryBand hardware={hardware} history={history} />
-      <section className="hardware-trend-grid" aria-label={t("hardware.trendSummary")}>
-        <HardwareTrend label={t("hardware.gpuUtilization")} value={`${hardware.gpu_usage.toFixed(0)}%`} values={history.map((point) => point.gpu_usage)} />
-        <HardwareTrend label={t("hardware.cpuUtilization")} value={`${hardware.cpu_usage.toFixed(0)}%`} values={history.map((point) => point.cpu_usage)} />
-        <HardwareTrend label={t("hardware.ramPressure")} value={`${formatPercent(hardware.ram_used_gb, hardware.ram_total_gb).toFixed(0)}%`} values={history.map((point) => point.ram_usage)} />
-        <HardwareTrend label={t("hardware.vramPressure")} value={`${formatPercent(hardware.vram_used_gb, hardware.vram_total_gb).toFixed(0)}%`} values={history.map((point) => point.vram_usage)} />
-      </section>
+      <HardwareLiveGrid hardware={hardware} history={history} />
       <SignalsTable signals={snapshot.recent_signals.filter((signal) => ["GPU", "HARDWARE", "SYSTEM"].includes(signal.source))} />
     </>
   );
@@ -292,34 +400,13 @@ export function AntigravityDetail({ snapshot, tokenActivity, range, activityLoad
           <small>{t("details.antigravity.privacy", { defaultValue: "全量模型上下文吞吐（含 Prompt Caching 缓存）" })}</small>
         </div>
       </DetailHero>
-      <section className="accounting-strip panel" aria-label={t("details.antigravity.accountingTitle", { defaultValue: "Antigravity 日对账" })}>
-        <div>
-          <span>{t("details.antigravity.accountingTitle", { defaultValue: "Antigravity 日对账" })}</span>
-          <strong className={balanced ? "is-balanced" : "is-pending"}>
-            {t(balanced ? "details.codex.balanced" : "details.codex.pending")}
-          </strong>
-        </div>
-        <dl>
-          <div>
-            <dt>{t("details.codex.rawTokens")}</dt>
-            <dd title={accounting?.raw_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.raw_tokens) : "—"}</dd>
-          </div>
-          <div>
-            <dt>{t("details.codex.acceptedTokens")}</dt>
-            <dd title={accounting?.accepted_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.accepted_tokens) : "—"}</dd>
-          </div>
-          <div>
-            <dt>{t("details.codex.filteredDuplicates")}</dt>
-            <dd title={accounting?.duplicate_tokens.toLocaleString()}>{accounting ? formatCompact(accounting.duplicate_tokens) : "—"}</dd>
-          </div>
-          <div>
-            <dt>{t("details.codex.duplicateEvents")}</dt>
-            <dd>{accounting?.duplicate_events ?? "—"}</dd>
-          </div>
-        </dl>
-        <small>{t("details.antigravity.accountingNote", { range: range === "24H" ? t("common.today") : range, defaultValue: `与本地 transcript 逐行对账 (${range === "24H" ? t("common.today") : range})` })}</small>
-        {retainedTokens > 0 ? <small>{t("usageAudit.retained", { count: retainedTokens.toLocaleString() })}</small> : null}
-      </section>
+      <CollapsibleAccountingStrip
+        title={t("details.antigravity.accountingTitle", { defaultValue: "Antigravity 日对账" })}
+        balanced={balanced}
+        accounting={accounting}
+        note={t("details.antigravity.accountingNote", { range: range === "24H" ? t("common.today") : range, defaultValue: `与本地 transcript 逐行对账 (${range === "24H" ? t("common.today") : range})` })}
+        retainedTokens={retainedTokens}
+      />
       <MetricGrid items={[
         { label: t("details.antigravity.totalTokens", { defaultValue: `${rangeLabel} 全量吞吐` }), value: formatCompact(antigravityRangeTotal), detail: t("details.antigravity.totalTokensDetail", { defaultValue: "含上下文缓存吞吐规模" }) },
         { label: t("details.antigravity.inputTokens", { defaultValue: "新输入 Token" }), value: formatCompact(rangeUsage.input_tokens), detail: t("details.antigravity.rangeSessions", { range: rangeLabel, count: rangeUsage.interactions, defaultValue: `${rangeLabel} 共 ${rangeUsage.interactions} 次交互` }) },

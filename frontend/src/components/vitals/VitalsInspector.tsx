@@ -55,12 +55,12 @@ export function VitalsInspector({
   const [hoverChartIndex, setHoverChartIndex] = useState<number | null>(null);
 
   // 根据选中的 key 提取当前检视对象的元数据与度量
-  let title = "";
-  let subtitle = "";
-  let icon = <ModelIcon />;
-  let tintColor = "var(--v-cyan)";
+  let title: string;
+  let subtitle: string;
+  let icon: React.ReactNode;
+  let tintColor: string;
   let targetView: DashboardView = "overview";
-  let targetAction = isZh ? "进入深度分析" : "View Deep Analysis";
+  let targetAction: string;
 
   interface StatTile {
     label: string;
@@ -69,12 +69,12 @@ export function VitalsInspector({
   }
   let stats: [StatTile, StatTile, StatTile, StatTile];
   let breakdownTitle = isZh ? "Token 构成分布" : "Token Breakdown";
-  let breakdownTotalStr = "";
-  let slices: SegmentSlice[] = [];
-  let waveformValues: number[] = [];
+  let breakdownTotalStr: string;
+  let slices: SegmentSlice[];
+  let waveformValues: number[];
 
   // 会话与流水数据
-  let sessionHeadTitle = isZh ? "近期活跃会话" : "Active Sessions";
+  let sessionHeadTitle: string;
   let sessionCountStr = "";
 
   if (selectedKey === "antigravity") {
@@ -211,59 +211,103 @@ export function VitalsInspector({
     targetView = "ollama";
     const ol = snapshot.ollama;
     const total = getRangeTokenTotal(ol, range);
+    const usage = getRangeUsage(ol, range);
+    const isLive = ol.tokens_per_second > 0 || ol.inflight_requests > 0;
 
     title = isZh ? "Ollama 本地推理引擎" : "Ollama Local Engine";
-    subtitle = `${ol.model || "本地模型"} · ${ol.online ? (isZh ? "在线" : "Online") : (isZh ? "未启动" : "Offline")}`;
+    subtitle = `${ol.model || (isZh ? "本地模型" : "Local Model")} · ${ol.online ? (isLive ? (isZh ? "推理中" : "Streaming") : (isZh ? "在线待命" : "Ready")) : (isZh ? "未启动" : "Offline")}`;
     icon = <ModelIcon style={{ color: "#06b6d4" }} />;
-    targetAction = isZh ? "进入 Ollama 详情" : "View Ollama Details";
+    targetAction = isZh ? "进入 Ollama 驾驶舱" : "Open Ollama Cockpit";
     sessionHeadTitle = isZh ? "推理服务活动" : "Inference Activity";
 
     stats = [
       {
-        label: isZh ? "实时吞吐速率" : "Live Throughput",
-        value: `${ol.tokens_per_second.toFixed(1)} T/s`,
-        sub: isZh ? `峰值 ${ol.last_tokens_per_second.toFixed(1)} T/s` : `Peak ${ol.last_tokens_per_second.toFixed(1)} T/s`,
+        label: isZh ? `${range} 累计 Token` : `${range} Total Tokens`,
+        value: formatCompact(total),
+        sub: isZh
+          ? `输入 ${formatCompact(usage.input_tokens)} · 输出 ${formatCompact(usage.output_tokens)}`
+          : `In ${formatCompact(usage.input_tokens)} · Out ${formatCompact(usage.output_tokens)}`,
       },
       {
-        label: isZh ? `${range} 产出 Token` : `${range} Tokens`,
-        value: formatCompact(total),
-        sub: isZh ? "今日推理累计" : "Cumulative output",
+        label: isZh ? "实时生成速度" : "Live Speed",
+        value: isLive
+          ? `${ol.metric_precision === "estimated" ? "~" : ""}${ol.tokens_per_second.toFixed(1)} T/s`
+          : isZh
+            ? "空闲待命"
+            : "Idle",
+        sub:
+          ol.last_tokens_per_second > 0
+            ? isZh
+              ? `上次 ${ol.last_tokens_per_second.toFixed(1)} T/s`
+              : `Last ${ol.last_tokens_per_second.toFixed(1)} T/s`
+            : isZh
+              ? "代理端口 :11435"
+              : "Proxy :11435",
       },
       {
         label: isZh ? "上下文窗口占用" : "Context Usage",
-        value: `${formatPercent(ol.context_used, ol.context_size).toFixed(0)}%`,
-        sub: `${ol.context_used.toLocaleString()} / ${ol.context_size.toLocaleString()}`,
+        value: ol.context_size > 0 ? `${formatPercent(ol.context_used, ol.context_size).toFixed(0)}%` : "—",
+        sub: ol.context_size > 0 ? `${ol.context_used.toLocaleString()} / ${ol.context_size.toLocaleString()}` : isZh ? "未加载上下文" : "No active context",
       },
       {
-        label: isZh ? "活动状态" : "Run Status",
-        value: ol.status.toUpperCase(),
-        sub: isZh ? `并发请求: ${ol.inflight_requests}` : `${ol.inflight_requests} in-flight`,
+        label: isZh ? `${range} 代理请求` : `${range} Requests`,
+        value: String(usage.interactions),
+        sub:
+          ol.inflight_requests > 0
+            ? isZh
+              ? `进行中: ${ol.inflight_requests}`
+              : `${ol.inflight_requests} in-flight`
+            : isZh
+              ? `精确计量: ${usage.exact_completions}`
+              : `Exact: ${usage.exact_completions}`,
       },
     ];
 
-    const ctxUsed = ol.context_used;
-    const ctxRemaining = Math.max(0, ol.context_size - ol.context_used);
-    const ctxTotal = ol.context_size || 1;
-    breakdownTitle = isZh ? "上下文窗口分布" : "Context Window Breakdown";
-    breakdownTotalStr = `${ol.context_size.toLocaleString()} Tokens`;
-    slices = [
-      {
-        label: isZh ? "已占用上下文" : "Used Context",
-        amount: ctxUsed,
-        formattedAmount: ctxUsed.toLocaleString(),
-        percent: Math.round((ctxUsed / ctxTotal) * 100),
-        color: "#06b6d4",
-      },
-      {
-        label: isZh ? "可用上下文余量" : "Available Space",
-        amount: ctxRemaining,
-        formattedAmount: ctxRemaining.toLocaleString(),
-        percent: Math.round((ctxRemaining / ctxTotal) * 100),
-        color: "#2a2b34",
-      },
-    ];
+    const tokenBreakdownSum = usage.input_tokens + usage.output_tokens;
+    if (tokenBreakdownSum > 0) {
+      breakdownTitle = isZh ? `${range} Token 构成分布` : `${range} Token Breakdown`;
+      breakdownTotalStr = `${formatCompact(total)} Tokens`;
+      slices = [
+        {
+          label: isZh ? "输入 Token" : "Input Tokens",
+          amount: usage.input_tokens,
+          formattedAmount: usage.input_tokens.toLocaleString(),
+          percent: Math.round((usage.input_tokens / tokenBreakdownSum) * 100),
+          color: "#3b82f6",
+        },
+        {
+          label: isZh ? "输出 Token" : "Output Tokens",
+          amount: usage.output_tokens,
+          formattedAmount: usage.output_tokens.toLocaleString(),
+          percent: Math.round((usage.output_tokens / tokenBreakdownSum) * 100),
+          color: "#06b6d4",
+        },
+      ];
+    } else {
+      const ctxUsed = ol.context_used;
+      const ctxRemaining = Math.max(0, ol.context_size - ol.context_used);
+      const ctxTotal = ol.context_size || 1;
+      breakdownTitle = isZh ? "上下文窗口分布" : "Context Window Breakdown";
+      breakdownTotalStr = `${ol.context_size.toLocaleString()} Tokens`;
+      slices = [
+        {
+          label: isZh ? "已占用上下文" : "Used Context",
+          amount: ctxUsed,
+          formattedAmount: ctxUsed.toLocaleString(),
+          percent: Math.round((ctxUsed / ctxTotal) * 100),
+          color: "#06b6d4",
+        },
+        {
+          label: isZh ? "可用上下文余量" : "Available Space",
+          amount: ctxRemaining,
+          formattedAmount: ctxRemaining.toLocaleString(),
+          percent: Math.round((ctxRemaining / ctxTotal) * 100),
+          color: "#2a2b34",
+        },
+      ];
+    }
 
-    waveformValues = history.map((p) => (p.ollama_tokens_per_second > 0 ? p.ollama_tokens_per_second : p.ollama_tokens));
+    waveformValues = history.map((p) => p.ollama_tokens ?? 0);
   } else if (selectedKey === "gpu") {
     tintColor = "var(--v-pink)";
     targetView = "hardware";
@@ -668,11 +712,13 @@ export function VitalsInspector({
           </div>
         </div>
 
-        {/* 24H 交互式波动波形图 */}
+        {/* 交互式波动波形图 */}
         <div className="inspector-chart-box">
           <div className="inspector-chart-head">
             <span className="inspector-chart-title">
-              {isZh ? "24小时波动趋势" : "24h Activity Waveform"}
+              {isZh
+                ? `${range === "24H" ? "今日" : range} 波动趋势`
+                : `${range === "24H" ? "Today" : range} Activity Waveform`}
             </span>
             <span className="inspector-chart-scale">
               {chartMax > 0 ? `Max: ${formatCompact(chartMax)}` : "Baseline"}
@@ -753,7 +799,7 @@ export function VitalsInspector({
           </div>
 
           <div className="inspector-chart-footer">
-            <span>-24h</span>
+            <span>{range === "24H" ? "-24h" : `-${range.toLowerCase()}`}</span>
             <span>{isZh ? "当前时刻" : "Now"}</span>
           </div>
         </div>

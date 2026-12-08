@@ -1,4 +1,12 @@
-import type { OverviewSnapshot, TimeRange, TokenActivityPoint, TokenVolumeBucket, TrendPoint } from "../types/dashboard";
+import type {
+  OllamaProxyStatus,
+  OllamaRequestRecord,
+  OverviewSnapshot,
+  TimeRange,
+  TokenActivityPoint,
+  TokenVolumeBucket,
+  TrendPoint,
+} from "../types/dashboard";
 import type { CodexAnalyticsResponse } from "../types/codexAnalytics";
 
 /** 功能：给响应头和 JSON 正文设置统一超时，避免一次挂起请求永久阻止后续轮询。 */
@@ -51,6 +59,21 @@ export async function fetchAntigravityAnalytics(
   signal?: AbortSignal,
 ): Promise<CodexAnalyticsResponse> {
   return fetchJson(`/api/analytics/antigravity?range=${encodeURIComponent(range)}`, signal);
+}
+
+/** 功能：获取最近的 Ollama 代理请求流水。 */
+export async function fetchOllamaRequests(
+  limit = 25,
+  signal?: AbortSignal,
+): Promise<OllamaRequestRecord[]> {
+  return fetchJson(`/api/ollama/requests?limit=${encodeURIComponent(String(limit))}`, signal);
+}
+
+/** 功能：获取 Ollama 代理监听地址与实时统计摘要。 */
+export async function fetchOllamaProxyStatus(
+  signal?: AbortSignal,
+): Promise<OllamaProxyStatus> {
+  return fetchJson("/api/ollama/proxy-status", signal);
 }
 
 export function realtimeUrl(): string {
