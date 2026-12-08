@@ -13,6 +13,7 @@ from typing import Any
 
 import psutil
 
+from app.collectors.amd_adl import AmdAdlReader
 from app.collectors.base import BaseCollector
 from app.schemas.dashboard import HardwareSnapshot
 
@@ -61,18 +62,49 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
         "power.draw,fan.speed"
     )
 
-    def __init__(self) -> None:
+    def __init__(self, amd_reader: AmdAdlReader | None = None) -> None:
         self._cached_windows_gpu: dict[str, object] | None = None
         self._windows_gpu_cached_at = 0.0
         self._cpu_name = _detect_cpu_name()
         self._cpu_cores_physical = psutil.cpu_count(logical=False) or 0
         self._cpu_cores_logical = psutil.cpu_count(logical=True) or 0
+        self._amd_reader = amd_reader if amd_reader is not None else AmdAdlReader()
+        self._last_disk_io: tuple[float, int, int] | None = None
+
+    def close(self) -> None:
+        """释放底层硬件驱动句柄。"""
+
+        self._amd_reader.close()
+
+    def _sample_disk_io(self) -> tuple[float, float]:
+        """按字节差值计算实时磁盘读/写吞吐（MB/s），首帧安全返回 0。"""
+
+        try:
+            counters = psutil.disk_io_counters()
+        except OSError:
+            return 0.0, 0.0
+        if counters is None:
+            return 0.0, 0.0
+        now = time.monotonic()
+        read_bytes = int(counters.read_bytes)
+        write_bytes = int(counters.write_bytes)
+        previous = self._last_disk_io
+        self._last_disk_io = (now, read_bytes, write_bytes)
+        if previous is None:
+            return 0.0, 0.0
+        elapsed = now - previous[0]
+        if elapsed <= 0.05:
+            return 0.0, 0.0
+        read_mb_s = max(0.0, (read_bytes - previous[1]) / elapsed / (1024 * 1024))
+        write_mb_s = max(0.0, (write_bytes - previous[2]) / elapsed / (1024 * 1024))
+        return round(read_mb_s, 1), round(write_mb_s, 1)
 
     async def collect(self) -> HardwareSnapshot:
         """并行收集系统和 GPU 数据。"""
 
         memory = psutil.virtual_memory()
         frequency = psutil.cpu_freq()
+        disk_read_mb_s, disk_write_mb_s = self._sample_disk_io()
         base = HardwareSnapshot(
             cpu_name=self._cpu_name,
             cpu_cores_physical=self._cpu_cores_physical,
@@ -81,12 +113,30 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
             cpu_frequency_mhz=round(frequency.current, 0) if frequency else 0.0,
             ram_used_gb=round((memory.total - memory.available) / 1024**3, 1),
             ram_total_gb=round(memory.total / 1024**3, 1),
+            disk_read_mb_s=disk_read_mb_s,
+            disk_write_mb_s=disk_write_mb_s,
             uptime_seconds=max(0, int(time.time() - psutil.boot_time())),
         )
 
         gpu = await self._collect_nvidia()
         if gpu is None and sys.platform == "win32":
             gpu = await self._collect_windows_gpu()
+            adl = await asyncio.to_thread(self._amd_reader.read)
+            if adl is not None:
+                merged = dict(gpu) if gpu else {"gpu_available": True, "gpu_name": "AMD Radeon GPU"}
+                if adl.gpu_usage is not None:
+                    merged["gpu_usage"] = adl.gpu_usage
+                if adl.gpu_temperature_c is not None:
+                    merged["gpu_temperature_c"] = adl.gpu_temperature_c
+                if adl.gpu_hotspot_c is not None:
+                    merged["gpu_hotspot_c"] = adl.gpu_hotspot_c
+                if adl.gpu_power_w is not None:
+                    merged["gpu_power_w"] = adl.gpu_power_w
+                if adl.gpu_fan_percent is not None:
+                    merged["gpu_fan_percent"] = adl.gpu_fan_percent
+                if adl.gpu_clock_mhz is not None:
+                    merged["gpu_clock_mhz"] = adl.gpu_clock_mhz
+                gpu = merged
         return base.model_copy(update=gpu) if gpu else base
 
     async def _collect_nvidia(self) -> dict[str, object] | None:

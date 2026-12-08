@@ -72,7 +72,9 @@ class HistoryRepository:
                     gpu_usage REAL NOT NULL,
                     gpu_temperature_c REAL,
                     ram_usage REAL NOT NULL,
-                    vram_usage REAL NOT NULL
+                    vram_usage REAL NOT NULL,
+                    disk_read_mb_s REAL NOT NULL DEFAULT 0,
+                    disk_write_mb_s REAL NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS idx_trend_points_timestamp
                     ON trend_points(timestamp);
@@ -198,7 +200,15 @@ class HistoryRepository:
             connection.execute(
                 "ALTER TABLE trend_points ADD COLUMN claude_code_tokens INTEGER NOT NULL DEFAULT 0"
             )
-        connection.execute("PRAGMA user_version = 5")
+        if "disk_read_mb_s" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN disk_read_mb_s REAL NOT NULL DEFAULT 0"
+            )
+        if "disk_write_mb_s" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN disk_write_mb_s REAL NOT NULL DEFAULT 0"
+            )
+        connection.execute("PRAGMA user_version = 6")
 
     def _migrate_codex_usage(self, connection: sqlite3.Connection) -> None:
         """非破坏补充匿名工作区与活动快照字段，并在升级前保留在线备份。"""
@@ -251,8 +261,9 @@ class HistoryRepository:
                 INSERT INTO trend_points (
                     timestamp, ollama_tokens, codex_tokens, antigravity_tokens,
                     claude_code_tokens, ollama_tokens_per_second, cpu_usage, gpu_usage,
-                    gpu_temperature_c, ram_usage, vram_usage
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    gpu_temperature_c, ram_usage, vram_usage,
+                    disk_read_mb_s, disk_write_mb_s
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     self._serialize_time(point.timestamp),
@@ -266,6 +277,8 @@ class HistoryRepository:
                     point.gpu_temperature_c,
                     point.ram_usage,
                     point.vram_usage,
+                    point.disk_read_mb_s,
+                    point.disk_write_mb_s,
                 ),
             )
             connection.executemany(
@@ -316,7 +329,9 @@ class HistoryRepository:
                     AVG(gpu_usage) AS gpu_usage,
                     AVG(gpu_temperature_c) AS gpu_temperature_c,
                     AVG(ram_usage) AS ram_usage,
-                    AVG(vram_usage) AS vram_usage
+                    AVG(vram_usage) AS vram_usage,
+                    AVG(disk_read_mb_s) AS disk_read_mb_s,
+                    AVG(disk_write_mb_s) AS disk_write_mb_s
                 FROM ranked
                 GROUP BY bucket
                 ORDER BY bucket ASC
@@ -341,6 +356,8 @@ class HistoryRepository:
                 ),
                 ram_usage=round(row["ram_usage"], 2),
                 vram_usage=round(row["vram_usage"], 2),
+                disk_read_mb_s=round(float(row["disk_read_mb_s"] or 0.0), 1),
+                disk_write_mb_s=round(float(row["disk_write_mb_s"] or 0.0), 1),
             )
             for row in rows
         ]

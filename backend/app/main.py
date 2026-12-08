@@ -41,6 +41,14 @@ from app.services.dashboard import DashboardService
 from app.services.ollama_live import OllamaLiveTracker
 from app.services.ollama_proxy import OllamaProxy
 from app.services.ollama_proxy_listener import OllamaProxyListener
+from app.services.pricing import (
+    DEFAULT_MODEL_RATES,
+    PricingConfig,
+    load_pricing_config,
+    pricing_config_path,
+    query_cost_analytics,
+    save_pricing_config,
+)
 
 
 history_repository = HistoryRepository(
@@ -275,6 +283,40 @@ async def claude_code_analytics(
     """返回匿名 Claude Code 账本的模型（云端/本地）、工作区、会话和自然日分析。"""
 
     return await asyncio.to_thread(query_claude_code_analytics, history_repository, time_range)
+
+
+@app.get("/api/analytics/cost", response_model=None)
+async def cost_analytics(
+    time_range: HistoryRange = Query(default="24H", alias="range"),
+) -> dict[str, object]:
+    """返回基于公开 API 单价的估算费用、缓存命中节省与本地 Ollama 替代节省。"""
+
+    cfg_path = pricing_config_path(settings.database_path)
+    return await asyncio.to_thread(query_cost_analytics, history_repository, time_range, cfg_path)
+
+
+@app.get("/api/settings/pricing", response_model=None)
+async def get_pricing_settings() -> dict[str, object]:
+    """返回当前生效的参考单价配置及内置默认单价表。"""
+
+    cfg_path = pricing_config_path(settings.database_path)
+    cfg = await asyncio.to_thread(load_pricing_config, cfg_path)
+    return {
+        "config": cfg.model_dump(mode="json"),
+        "defaults": [
+            {"pattern": pattern, **rate.model_dump()}
+            for pattern, rate in DEFAULT_MODEL_RATES
+        ],
+    }
+
+
+@app.put("/api/settings/pricing", response_model=None)
+async def update_pricing_settings(payload: PricingConfig) -> dict[str, object]:
+    """保存用户自定义汇率、本地参考单价或模型覆盖单价到 data/pricing.json。"""
+
+    cfg_path = pricing_config_path(settings.database_path)
+    saved = await asyncio.to_thread(save_pricing_config, cfg_path, payload)
+    return {"ok": True, "config": saved.model_dump(mode="json")}
 
 
 @app.get("/api/analytics/operations", response_model=None)

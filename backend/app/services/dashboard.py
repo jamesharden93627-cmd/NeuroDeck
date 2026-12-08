@@ -113,9 +113,11 @@ class DashboardService:
         )
 
     async def close(self) -> None:
-        """释放持久客户端资源。"""
+        """释放持久客户端与底层硬件句柄资源。"""
 
         await self._ollama.close()
+        if hasattr(self._hardware, "close"):
+            self._hardware.close()
 
     async def collect(self) -> OverviewSnapshot:
         """并行执行采集器，避免慢数据源形成瀑布等待。"""
@@ -165,6 +167,8 @@ class DashboardService:
             gpu_temperature_c=hardware.gpu_temperature_c,
             ram_usage=self._percent(hardware.ram_used_gb, hardware.ram_total_gb),
             vram_usage=self._percent(hardware.vram_used_gb, hardware.vram_total_gb),
+            disk_read_mb_s=hardware.disk_read_mb_s,
+            disk_write_mb_s=hardware.disk_write_mb_s,
         )
         self._history.append(point)
 

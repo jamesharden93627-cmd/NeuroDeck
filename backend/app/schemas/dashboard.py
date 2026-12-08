@@ -71,8 +71,12 @@ class HardwareSnapshot(BaseModel):
     vram_used_gb: float = 0.0
     vram_total_gb: float = 0.0
     gpu_temperature_c: float | None = None
+    gpu_hotspot_c: float | None = None
     gpu_power_w: float | None = None
     gpu_fan_percent: float | None = None
+    gpu_clock_mhz: float | None = None
+    disk_read_mb_s: float = 0.0
+    disk_write_mb_s: float = 0.0
     uptime_seconds: int = 0
 
 
@@ -90,6 +94,8 @@ class TrendPoint(BaseModel):
     gpu_temperature_c: float | None = None
     ram_usage: float = 0.0
     vram_usage: float = 0.0
+    disk_read_mb_s: float = 0.0
+    disk_write_mb_s: float = 0.0
 
 
 class SignalEvent(BaseModel):
