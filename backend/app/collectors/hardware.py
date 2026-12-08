@@ -6,6 +6,7 @@ import asyncio
 import csv
 import io
 import json
+import platform
 import sys
 import time
 from typing import Any
@@ -28,6 +29,26 @@ def _safe_float(value: str) -> float | None:
         return None
 
 
+def _detect_cpu_name() -> str:
+    """一次性读取可读 CPU 型号，避免每次轮询重复访问系统接口。"""
+
+    if sys.platform == "win32":
+        try:
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            ) as key:
+                value, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+                cleaned = " ".join(str(value).split())
+                if cleaned:
+                    return cleaned
+        except OSError:
+            pass
+    return " ".join(platform.processor().split())
+
+
 class HardwareCollector(BaseCollector[HardwareSnapshot]):
     """采集 CPU/RAM，并在可用时读取 NVIDIA GPU。
 
@@ -43,6 +64,9 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
     def __init__(self) -> None:
         self._cached_windows_gpu: dict[str, object] | None = None
         self._windows_gpu_cached_at = 0.0
+        self._cpu_name = _detect_cpu_name()
+        self._cpu_cores_physical = psutil.cpu_count(logical=False) or 0
+        self._cpu_cores_logical = psutil.cpu_count(logical=True) or 0
 
     async def collect(self) -> HardwareSnapshot:
         """并行收集系统和 GPU 数据。"""
@@ -50,6 +74,9 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
         memory = psutil.virtual_memory()
         frequency = psutil.cpu_freq()
         base = HardwareSnapshot(
+            cpu_name=self._cpu_name,
+            cpu_cores_physical=self._cpu_cores_physical,
+            cpu_cores_logical=self._cpu_cores_logical,
             cpu_usage=round(psutil.cpu_percent(interval=None), 1),
             cpu_frequency_mhz=round(frequency.current, 0) if frequency else 0.0,
             ram_used_gb=round((memory.total - memory.available) / 1024**3, 1),

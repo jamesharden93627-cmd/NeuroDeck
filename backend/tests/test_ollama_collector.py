@@ -77,3 +77,84 @@ def test_loaded_runtime_context_takes_priority_over_model_capacity() -> None:
     context_size, status = asyncio.run(collect())
     assert context_size == 32_768
     assert status == "idle"
+
+
+
+def test_list_models_merges_tags_with_ps_and_unloads() -> None:
+    """list_models 应把驻留模型排在前面并合并显存占用，unload_model 应发送 keep_alive=0。"""
+
+    captured_unload: list[dict[str, object]] = []
+
+    async def run() -> tuple[dict[str, object], dict[str, object]]:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/api/tags":
+                return httpx.Response(
+                    200,
+                    json={
+                        "models": [
+                            {
+                                "name": "qwen3.5:9b",
+                                "size": 6 * 1024**3,
+                                "details": {
+                                    "parameter_size": "9B",
+                                    "quantization_level": "Q4_K_M",
+                                    "family": "qwen3",
+                                },
+                            },
+                            {
+                                "name": "gemma4:26b",
+                                "size": 16 * 1024**3,
+                                "details": {
+                                    "parameter_size": "26B",
+                                    "quantization_level": "Q4_K_M",
+                                    "family": "gemma",
+                                },
+                            },
+                        ]
+                    },
+                )
+            if request.url.path == "/api/ps":
+                return httpx.Response(
+                    200,
+                    json={
+                        "models": [
+                            {
+                                "name": "qwen3.5:9b",
+                                "size_vram": 7 * 1024**3,
+                                "context_length": 32_768,
+                            }
+                        ]
+                    },
+                )
+            if request.url.path == "/api/generate":
+                import json
+
+                captured_unload.append(json.loads(request.content.decode()))
+                return httpx.Response(200, json={"done": True})
+            return httpx.Response(404)
+
+        collector = OllamaCollector("http://test")
+        await collector._client.aclose()
+        collector._client = httpx.AsyncClient(
+            base_url="http://test",
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            listed = await collector.list_models()
+            unloaded = await collector.unload_model("qwen3.5:9b")
+            return listed, unloaded
+        finally:
+            await collector.close()
+
+    listed, unloaded = asyncio.run(run())
+    assert listed["online"] is True
+    assert listed["loaded_count"] == 1
+    models = listed["models"]
+    assert isinstance(models, list) and len(models) == 2
+    assert models[0]["name"] == "qwen3.5:9b"
+    assert models[0]["loaded"] is True
+    assert models[0]["size_vram_gb"] == 7.0
+    assert models[1]["name"] == "gemma4:26b"
+    assert models[1]["loaded"] is False
+    assert unloaded["ok"] is True
+    assert captured_unload == [{"model": "qwen3.5:9b", "keep_alive": 0, "stream": False}]

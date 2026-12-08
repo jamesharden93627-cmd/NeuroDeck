@@ -4,15 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
+import time
 from contextlib import asynccontextmanager, suppress
-from ipaddress import ip_address
+from ipaddress import IPv4Address, ip_address
 from pathlib import Path
 from typing import Literal
 
+import httpx
+import psutil
 from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from app.collectors.antigravity import AntigravityCollector
 from app.collectors.codex import CodexCollector
@@ -40,12 +45,13 @@ history_repository = HistoryRepository(
     settings.database_path, settings.history_retention_days
 )
 ollama_live_tracker = OllamaLiveTracker()
+ollama_collector = OllamaCollector(
+    settings.ollama_base_url,
+    history_repository,
+    ollama_live_tracker,
+)
 dashboard_service = DashboardService(
-    ollama=OllamaCollector(
-        settings.ollama_base_url,
-        history_repository,
-        ollama_live_tracker,
-    ),
+    ollama=ollama_collector,
     codex=CodexCollector(
         settings.codex_home,
         settings.codex_tail_bytes,
@@ -268,14 +274,73 @@ async def operations(
     return data
 
 
+class UnloadModelRequest(BaseModel):
+    """卸载常驻模型请求体。"""
+
+    model: str = Field(min_length=1, max_length=256)
+
+
+def _detect_lan_ipv4() -> str | None:
+    """优先从活跃物理网卡提取 RFC1918 局域网 IPv4，避开 Clash/VPN 虚拟网卡（如 198.18.x.x）。"""
+
+    candidates: list[tuple[int, str]] = []
+    try:
+        stats = psutil.net_if_stats()
+        for iface, addrs in psutil.net_if_addrs().items():
+            st = stats.get(iface)
+            if st is not None and not st.isup:
+                continue
+            low_name = iface.lower()
+            is_virtual = any(
+                k in low_name
+                for k in ("clash", "meta", "tun", "tap", "mihomo", "tailscale", "zerotier", "vethernet", "wsl", "docker", "loopback")
+            )
+            for addr in addrs:
+                if addr.family != socket.AF_INET:
+                    continue
+                try:
+                    ip = IPv4Address(addr.address)
+                except ValueError:
+                    continue
+                if ip.is_loopback or ip.is_link_local or ip.is_multicast:
+                    continue
+                # 排除 TUN/代理常用保留段 198.18.0.0/15 与 100.64.0.0/10
+                if (int(ip) & 0xFFFE0000) == 0xC6120000:
+                    continue
+                if (int(ip) & 0xFFC00000) == 0x64400000:
+                    continue
+                if ip.is_private:
+                    # 优先非虚拟网卡，且 192.168.x.x 优先级最高
+                    priority = (10 if is_virtual else 0) + (0 if addr.address.startswith("192.168.") else 1)
+                    candidates.append((priority, addr.address))
+    except OSError:
+        pass
+
+    if candidates:
+        candidates.sort(key=lambda item: item[0])
+        return candidates[0][1]
+
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            ip = sock.getsockname()[0]
+            if ip and not ip.startswith("127.") and not ip.startswith("198.18."):
+                return ip
+    except OSError:
+        return None
+    return None
+
+
 @app.get("/api/ollama/proxy-status")
 async def ollama_proxy_status() -> dict[str, object]:
     """返回代理接入地址与匿名累计状态，供详情页诊断连接。"""
 
     summary = await asyncio.to_thread(history_repository.get_ollama_usage_summary)
     live = ollama_live_tracker.snapshot()
+    lan_ip = _detect_lan_ipv4() if settings.ollama_proxy_host in {"0.0.0.0", "::"} else None
     return {
         "proxy_url": ollama_proxy_listener.address,
+        "lan_url": f"http://{lan_ip}:{settings.ollama_proxy_port}" if lan_ip else None,
         "upstream_url": settings.ollama_base_url,
         "requests_today": summary.requests_today,
         "total_tokens": summary.total_tokens,
@@ -285,6 +350,66 @@ async def ollama_proxy_status() -> dict[str, object]:
         "inflight_requests": live.inflight_requests,
         "live_output_tokens": live.estimated_output_tokens,
         "metric_precision": "estimated" if live.inflight_requests else "exact",
+    }
+
+
+@app.get("/api/ollama/models")
+async def ollama_models() -> dict[str, object]:
+    """列出本机 Ollama 已安装模型及其显存驻留状态。"""
+
+    return await ollama_collector.list_models()
+
+
+@app.post("/api/ollama/models/unload")
+async def ollama_unload_model(payload: UnloadModelRequest) -> dict[str, object]:
+    """向本机 Ollama 发送 keep_alive=0 释放指定模型显存，并立即刷新监控快照。"""
+
+    result = await ollama_collector.unload_model(payload.model.strip())
+    if result.get("ok"):
+        with suppress(Exception):
+            await dashboard_service.collect()
+    return result
+
+
+@app.post("/api/ollama/proxy-test")
+async def ollama_proxy_test() -> dict[str, object]:
+    """端到端探活测试：验证 :11435 代理监听与经由代理转发到 Ollama 上游的连通性。"""
+
+    local_proxy_base = f"http://127.0.0.1:{settings.ollama_proxy_port}"
+    lan_ip = _detect_lan_ipv4() if settings.ollama_proxy_host in {"0.0.0.0", "::"} else None
+    started = time.perf_counter()
+    proxy_ok = False
+    upstream_ok = False
+    ollama_version: str | None = None
+    detail: str | None = None
+
+    try:
+        async with httpx.AsyncClient(base_url=local_proxy_base, timeout=3.0, trust_env=False) as client:
+            health_resp = await client.get("/_neurodeck/health")
+            proxy_ok = health_resp.status_code == 200 and health_resp.json().get("status") == "ok"
+            if proxy_ok:
+                ver_resp = await client.get("/api/version")
+                if ver_resp.status_code == 200:
+                    upstream_ok = True
+                    ollama_version = str(ver_resp.json().get("version") or "")
+                else:
+                    detail = f"Upstream HTTP {ver_resp.status_code}"
+            else:
+                detail = f"Proxy health HTTP {health_resp.status_code}"
+    except (httpx.HTTPError, ValueError) as exc:
+        detail = f"{type(exc).__name__}"
+
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+    return {
+        "ok": proxy_ok and upstream_ok,
+        "proxy_ok": proxy_ok,
+        "upstream_ok": upstream_ok,
+        "latency_ms": elapsed_ms,
+        "ollama_version": ollama_version,
+        "proxy_url": ollama_proxy_listener.address,
+        "lan_url": f"http://{lan_ip}:{settings.ollama_proxy_port}" if lan_ip else None,
+        "upstream_url": settings.ollama_base_url,
+        "detail": detail,
     }
 
 

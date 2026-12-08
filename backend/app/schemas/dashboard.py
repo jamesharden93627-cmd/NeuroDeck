@@ -58,6 +58,9 @@ class ProviderSnapshot(BaseModel):
 class HardwareSnapshot(BaseModel):
     """本机 CPU、内存与首张 GPU 的实时状态。"""
 
+    cpu_name: str = ""
+    cpu_cores_physical: int = 0
+    cpu_cores_logical: int = 0
     cpu_usage: float = 0.0
     cpu_frequency_mhz: float = 0.0
     ram_used_gb: float = 0.0

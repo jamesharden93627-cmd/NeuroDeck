@@ -179,3 +179,117 @@ class OllamaCollector(BaseCollector[ProviderSnapshot]):
         details = payload.get("details") or {}
         quantization = details.get("quantization_level")
         return context_size, str(quantization) if quantization else None
+
+    async def list_models(self) -> dict[str, object]:
+        """枚举本机 Ollama 已安装模型并与 /api/ps 合并显存驻留状态。"""
+
+        try:
+            tags_resp, ps_resp = await asyncio.gather(
+                self._client.get("/api/tags"),
+                self._client.get("/api/ps"),
+            )
+            tags_resp.raise_for_status()
+            ps_resp.raise_for_status()
+            tags_models = tags_resp.json().get("models", []) or []
+            ps_models = ps_resp.json().get("models", []) or []
+        except (httpx.HTTPError, ValueError) as exc:
+            return {
+                "online": False,
+                "models": [],
+                "loaded_count": 0,
+                "total_size_gb": 0.0,
+                "loaded_vram_gb": 0.0,
+                "detail": f"Ollama unavailable: {type(exc).__name__}",
+            }
+
+        running_by_name: dict[str, dict[str, Any]] = {}
+        for item in ps_models:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or item.get("model") or "").strip()
+            if name:
+                running_by_name[name] = item
+
+        merged: list[dict[str, object]] = []
+        seen: set[str] = set()
+        total_size_gb = 0.0
+        loaded_vram_gb = 0.0
+
+        for item in tags_models:
+            if not isinstance(item, dict):
+                continue
+            name = str(item.get("name") or item.get("model") or "").strip()
+            if not name or name in seen:
+                continue
+            seen.add(name)
+            details = item.get("details") or {}
+            size_gb = round(float(item.get("size") or 0) / 1024**3, 2)
+            total_size_gb += size_gb
+            running = running_by_name.get(name)
+            loaded = running is not None
+            vram_gb = round(float((running or {}).get("size_vram") or 0) / 1024**3, 2) if loaded else 0.0
+            if loaded:
+                loaded_vram_gb += vram_gb
+            runtime_ctx = (running or {}).get("context_length")
+            merged.append(
+                {
+                    "name": name,
+                    "size_gb": size_gb,
+                    "parameter_size": str(details.get("parameter_size") or ""),
+                    "quantization_level": str(details.get("quantization_level") or ""),
+                    "family": str(details.get("family") or ""),
+                    "modified_at": item.get("modified_at"),
+                    "loaded": loaded,
+                    "size_vram_gb": vram_gb,
+                    "context_length": int(runtime_ctx) if isinstance(runtime_ctx, (int, float)) else 0,
+                    "expires_at": (running or {}).get("expires_at"),
+                }
+            )
+
+        # 兼容：/api/ps 中可能出现不在 /api/tags 里的临时运行模型
+        for name, running in running_by_name.items():
+            if name in seen:
+                continue
+            vram_gb = round(float(running.get("size_vram") or 0) / 1024**3, 2)
+            size_gb = round(float(running.get("size") or 0) / 1024**3, 2)
+            loaded_vram_gb += vram_gb
+            runtime_ctx = running.get("context_length")
+            details = running.get("details") or {}
+            merged.append(
+                {
+                    "name": name,
+                    "size_gb": size_gb,
+                    "parameter_size": str(details.get("parameter_size") or ""),
+                    "quantization_level": str(details.get("quantization_level") or ""),
+                    "family": str(details.get("family") or ""),
+                    "modified_at": None,
+                    "loaded": True,
+                    "size_vram_gb": vram_gb,
+                    "context_length": int(runtime_ctx) if isinstance(runtime_ctx, (int, float)) else 0,
+                    "expires_at": running.get("expires_at"),
+                }
+            )
+
+        merged.sort(key=lambda m: (not bool(m["loaded"]), -float(m["size_vram_gb"]), -float(m["size_gb"]), str(m["name"])))
+        return {
+            "online": True,
+            "models": merged,
+            "loaded_count": sum(1 for m in merged if m["loaded"]),
+            "total_size_gb": round(total_size_gb, 2),
+            "loaded_vram_gb": round(loaded_vram_gb, 2),
+            "detail": None,
+        }
+
+    async def unload_model(self, model_name: str) -> dict[str, object]:
+        """向本机 Ollama 发送 keep_alive=0 请求，立即卸载常驻模型并释放显存。"""
+
+        try:
+            response = await self._client.post(
+                "/api/generate",
+                json={"model": model_name, "keep_alive": 0, "stream": False},
+                timeout=8.0,
+            )
+            response.raise_for_status()
+            return {"ok": True, "model": model_name, "detail": "Model unloaded"}
+        except (httpx.HTTPError, ValueError) as exc:
+            return {"ok": False, "model": model_name, "detail": f"Unload failed: {type(exc).__name__}"}
