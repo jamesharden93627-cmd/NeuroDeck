@@ -82,7 +82,17 @@ class ClaudeCodeCollector(BaseCollector[ProviderSnapshot]):
         return await asyncio.to_thread(self._collect_sync)
 
     def _collect_sync(self) -> ProviderSnapshot:
-        if not self._home.exists():
+        has_home = self._home.exists()
+        transcripts = self._find_transcripts() if has_home else []
+
+        if transcripts:
+            self._refresh_daily_usage(transcripts)
+
+        synced_proxy = 0
+        if self._history_repository is not None:
+            synced_proxy = self._history_repository.sync_claude_proxy_messages()
+
+        if not has_home and synced_proxy == 0:
             return ProviderSnapshot(
                 provider="claude_code",
                 online=False,
@@ -90,7 +100,6 @@ class ClaudeCodeCollector(BaseCollector[ProviderSnapshot]):
                 detail="Claude Code home not found",
             )
 
-        transcripts = self._find_transcripts()
         if not transcripts:
             return self._apply_daily_usage(
                 ProviderSnapshot(
@@ -98,11 +107,9 @@ class ClaudeCodeCollector(BaseCollector[ProviderSnapshot]):
                     online=True,
                     status="idle",
                     model=self._latest_model or "Claude Code",
-                    detail="Claude Code home detected, no sessions yet",
+                    detail="Claude Code · proxy /v1/messages" if synced_proxy > 0 else "Claude Code home detected, no sessions yet",
                 )
             )
-
-        self._refresh_daily_usage(transcripts)
 
         latest = max(transcripts, key=lambda p: p.stat().st_mtime)
         active = self._is_recently_updated(latest)
@@ -304,12 +311,15 @@ class ClaudeCodeCollector(BaseCollector[ProviderSnapshot]):
         if self._history_repository is not None:
             summary = self._history_repository.get_claude_code_usage_summary()
             today_usage = summary.range_usage.get("24H", UsageBreakdown())
-            model = snapshot.model
-            if model in {"Claude Code", "Unavailable", ""} and summary.model:
-                model = summary.model
+            # 若数据库最新记录（如经由 :11435 /v1/messages 代理捕获的新请求）比本地 JSONL 更新，优先采用数据库最新模型名
+            model = summary.model or snapshot.model
+            detail = snapshot.detail
+            if summary.model and classify_claude_model_runtime(summary.model) == "local":
+                detail = "Claude Code · local model"
             return snapshot.model_copy(
                 update={
                     "model": model,
+                    "detail": detail,
                     "total_tokens": today_usage.total_tokens,
                     "input_tokens": today_usage.input_tokens,
                     "output_tokens": today_usage.output_tokens,

@@ -659,6 +659,115 @@ class HistoryRepository:
                 ],
             )
 
+    def sync_claude_proxy_messages(self) -> int:
+        """将经由 :11435 代理的 Anthropic /v1/messages 精确请求同步到 Claude Code 账本。
+
+        若同一时段（±15 秒）本地 ~/.claude JSONL 已存在相同 (input, output) 的记录，
+        则跳过同步并清理旧的 proxy 镜像记录，避免本地 Claude Code 双重计数。
+        """
+
+        with self._connect() as connection:
+            proxy_rows = connection.execute(
+                """
+                SELECT timestamp, request_id, model, prompt_tokens, completion_tokens
+                FROM ollama_usage_events
+                WHERE LOWER(endpoint) = '/v1/messages'
+                  AND status = 'completed'
+                  AND metric_precision = 'exact'
+                  AND (prompt_tokens + completion_tokens) > 0
+                ORDER BY timestamp ASC, id ASC
+                """
+            ).fetchall()
+            if not proxy_rows:
+                return 0
+
+            jsonl_rows = connection.execute(
+                """
+                SELECT timestamp, input_tokens, output_tokens, total_tokens
+                FROM claude_code_usage_events
+                WHERE event_id NOT LIKE 'proxy:%'
+                """
+            ).fetchall()
+
+            jsonl_index: list[tuple[float, int, int, int]] = []
+            for jr in jsonl_rows:
+                try:
+                    ts_sec = datetime.fromisoformat(str(jr["timestamp"])).timestamp()
+                except ValueError:
+                    continue
+                jsonl_index.append(
+                    (
+                        ts_sec,
+                        int(jr["input_tokens"]),
+                        int(jr["output_tokens"]),
+                        int(jr["total_tokens"]),
+                    )
+                )
+
+            to_upsert: list[tuple[object, ...]] = []
+            to_delete: list[tuple[str]] = []
+
+            for pr in proxy_rows:
+                event_id = f"proxy:{pr['request_id']}"
+                inp = int(pr["prompt_tokens"])
+                out = int(pr["completion_tokens"])
+                total = inp + out
+                try:
+                    pr_ts = datetime.fromisoformat(str(pr["timestamp"])).timestamp()
+                except ValueError:
+                    pr_ts = 0.0
+
+                matched_jsonl = any(
+                    abs(pr_ts - j_ts) <= 15.0
+                    and (
+                        (j_in == inp and j_out == out)
+                        or abs(j_total - total) <= 5
+                    )
+                    for j_ts, j_in, j_out, j_total in jsonl_index
+                )
+                if matched_jsonl:
+                    to_delete.append((event_id,))
+                    continue
+
+                day_key = str(pr["timestamp"])[:10]
+                to_upsert.append(
+                    (
+                        str(pr["timestamp"]),
+                        event_id,
+                        f"proxy-v1-messages-{day_key}",
+                        str(pr["model"] or "Claude Code (Local)"),
+                        "local",
+                        "Proxy :11435",
+                        inp,
+                        out,
+                        0,
+                        0,
+                        total,
+                    )
+                )
+
+            if to_delete:
+                connection.executemany(
+                    "DELETE FROM claude_code_usage_events WHERE event_id = ?",
+                    to_delete,
+                )
+            if to_upsert:
+                connection.executemany(
+                    """
+                    INSERT INTO claude_code_usage_events (
+                        timestamp, event_id, session_id, model, runtime_kind, workspace_label,
+                        input_tokens, output_tokens, cached_tokens, reasoning_tokens, total_tokens
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(event_id) DO UPDATE SET
+                        model = excluded.model,
+                        input_tokens = excluded.input_tokens,
+                        output_tokens = excluded.output_tokens,
+                        total_tokens = excluded.total_tokens
+                    """,
+                    to_upsert,
+                )
+            return len(to_upsert)
+
     def get_claude_code_usage_summary(self) -> ClaudeCodeUsageSummary:
         """从独立账本汇总 Claude Code 用量（含云端/本地拆分）。"""
 

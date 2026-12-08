@@ -111,3 +111,73 @@ def test_claude_code_collector_deduplicates_message_id_and_splits_cloud_vs_local
         assert runtime_split["local"]["total_tokens"] == 1200
 
     asyncio.run(run())
+
+
+
+def test_claude_code_syncs_v1_messages_proxy_and_deduplicates_jsonl(tmp_path: Path) -> None:
+    """经由 :11435 /v1/messages 的请求应同步到 Claude Code，并与同时间本地 JSONL 去重。"""
+
+    from app.schemas.dashboard import OllamaUsageEvent
+
+    async def run() -> None:
+        repo = HistoryRepository(tmp_path / "neurodeck.db")
+        repo.initialize()
+        now = datetime.now(timezone.utc)
+
+        # 写入两条 /v1/messages 代理记录：一条无本地 JSONL（如局域网/WSL 客户端），一条与本地 JSONL 重叠
+        repo.save_ollama_usage(
+            OllamaUsageEvent(
+                timestamp=now,
+                request_id="req-lan-1",
+                endpoint="/v1/messages",
+                model="claude-sonnet-4-5:latest",
+                prompt_tokens=4000,
+                completion_tokens=500,
+                status="completed",
+                metric_precision="exact",
+            )
+        )
+        repo.save_ollama_usage(
+            OllamaUsageEvent(
+                timestamp=now,
+                request_id="req-dup-2",
+                endpoint="/v1/messages",
+                model="gemma4:26b",
+                prompt_tokens=1000,
+                completion_tokens=200,
+                status="completed",
+                metric_precision="exact",
+            )
+        )
+
+        # 写入本地 JSONL（与 req-dup-2 相同 input/output 且同时间戳，应去重）
+        proj_dir = tmp_path / "projects" / "C--Demo"
+        proj_dir.mkdir(parents=True)
+        (proj_dir / "s1.jsonl").write_text(
+            json.dumps(
+                {
+                    "type": "assistant",
+                    "sessionId": "s1",
+                    "cwd": "E:\\Demo",
+                    "timestamp": now.isoformat(),
+                    "message": {
+                        "id": "msg_dup_2",
+                        "model": "gemma4:26b",
+                        "usage": {"input_tokens": 1000, "output_tokens": 200},
+                    },
+                }
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+        collector = ClaudeCodeCollector(tmp_path, history_repository=repo)
+        snapshot = await collector.collect()
+
+        # 合计应为 4500 (req-lan-1) + 1200 (msg_dup_2) = 5700，而不是 6900
+        assert snapshot.online is True
+        assert snapshot.total_tokens == 5700
+        assert snapshot.input_tokens == 5000
+        assert snapshot.output_tokens == 700
+
+    asyncio.run(run())
