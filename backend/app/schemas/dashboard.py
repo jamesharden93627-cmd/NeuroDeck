@@ -268,6 +268,7 @@ class OverviewSnapshot(BaseModel):
     codex_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     antigravity_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     claude_code_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
+    token_overlap: dict[str, int] = Field(default_factory=dict)
     hardware: HardwareSnapshot
     history: list[TrendPoint] = Field(default_factory=list)
     recent_signals: list[SignalEvent] = Field(default_factory=list)
@@ -291,6 +292,7 @@ class RealtimeUpdate(BaseModel):
     codex_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     antigravity_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     claude_code_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
+    token_overlap: dict[str, int] = Field(default_factory=dict)
     hardware: HardwareSnapshot
     history_point: TrendPoint | None = None
     # 兼容：旧版前端会读取 history.at(-1)；保留空数组可避免热升级时页面崩溃。
@@ -312,6 +314,7 @@ class RealtimeUpdate(BaseModel):
             codex_accounting=snapshot.codex_accounting,
             antigravity_accounting=snapshot.antigravity_accounting,
             claude_code_accounting=snapshot.claude_code_accounting,
+            token_overlap=snapshot.token_overlap,
             hardware=snapshot.hardware,
             history_point=snapshot.history[-1] if snapshot.history else None,
             recent_signals=snapshot.recent_signals,

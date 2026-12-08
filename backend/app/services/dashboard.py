@@ -34,6 +34,7 @@ class DashboardService:
         claude_code: ClaudeCodeCollector | None = None,
         history_repository: HistoryRepository | None = None,
         history_sample_interval_seconds: float = 10.0,
+        log_collector_interval_seconds: float = 4.0,
     ) -> None:
         self._ollama = ollama
         self._codex = codex
@@ -45,6 +46,12 @@ class DashboardService:
             1.0,
             history_sample_interval_seconds,
         )
+        self._log_collector_interval_seconds = max(0.0, log_collector_interval_seconds)
+        self._last_log_collect_at = 0.0
+        self._cached_codex: ProviderSnapshot | None = None
+        self._cached_antigravity: ProviderSnapshot | None = None
+        self._cached_claude_code: ProviderSnapshot | None = None
+        self._cached_overlap: dict[str, int] = {}
         self._last_history_sample_at = 0.0
         self._history: deque[TrendPoint] = deque(maxlen=720)
         self._signals: deque[SignalEvent] = deque(maxlen=40)
@@ -120,38 +127,64 @@ class DashboardService:
             self._hardware.close()
 
     async def collect(self) -> OverviewSnapshot:
-        """并行执行采集器，避免慢数据源形成瀑布等待。"""
+        """并行执行采集器；Ollama 与硬件保持 1s 实时，日志类采集器按 4s 节流降载。"""
+
+        now_mono = time.monotonic()
+        should_refresh_logs = (
+            self._cached_codex is None
+            or self._log_collector_interval_seconds <= 0
+            or (now_mono - self._last_log_collect_at) >= self._log_collector_interval_seconds
+        )
 
         coros: list[object] = [
             self._ollama.collect(),
-            self._codex.collect(),
             self._hardware.collect(),
         ]
+        codex_idx: int | None = None
         ag_idx: int | None = None
         cc_idx: int | None = None
-        if self._antigravity is not None:
-            ag_idx = len(coros)
-            coros.append(self._antigravity.collect())
-        if self._claude_code is not None:
-            cc_idx = len(coros)
-            coros.append(self._claude_code.collect())
+        if should_refresh_logs:
+            codex_idx = len(coros)
+            coros.append(self._codex.collect())
+            if self._antigravity is not None:
+                ag_idx = len(coros)
+                coros.append(self._antigravity.collect())
+            if self._claude_code is not None:
+                cc_idx = len(coros)
+                coros.append(self._claude_code.collect())
 
         results = await asyncio.gather(*coros, return_exceptions=True)
         ollama = self._provider_or_offline("ollama", results[0])
-        codex = self._provider_or_offline("codex", results[1])
         hardware = (
-            results[2]
-            if isinstance(results[2], HardwareSnapshot)
+            results[1]
+            if isinstance(results[1], HardwareSnapshot)
             else HardwareSnapshot()
         )
-        if ag_idx is not None:
-            antigravity = self._provider_or_offline("antigravity", results[ag_idx])
+        if should_refresh_logs and codex_idx is not None:
+            codex = self._provider_or_offline("codex", results[codex_idx])
+            self._cached_codex = codex
+            if ag_idx is not None:
+                antigravity = self._provider_or_offline("antigravity", results[ag_idx])
+            else:
+                antigravity = ProviderSnapshot(provider="antigravity", online=False, status="offline")
+            self._cached_antigravity = antigravity
+            if cc_idx is not None:
+                claude_code = self._provider_or_offline("claude_code", results[cc_idx])
+            else:
+                claude_code = ProviderSnapshot(provider="claude_code", online=False, status="offline")
+            self._cached_claude_code = claude_code
+            if self._history_repository is not None:
+                try:
+                    self._cached_overlap = await asyncio.to_thread(
+                        self._history_repository.get_claude_proxy_overlap_tokens
+                    )
+                except Exception:
+                    pass
+            self._last_log_collect_at = now_mono
         else:
-            antigravity = ProviderSnapshot(provider="antigravity", online=False, status="offline")
-        if cc_idx is not None:
-            claude_code = self._provider_or_offline("claude_code", results[cc_idx])
-        else:
-            claude_code = ProviderSnapshot(provider="claude_code", online=False, status="offline")
+            codex = self._cached_codex or ProviderSnapshot(provider="codex", online=False, status="offline")
+            antigravity = self._cached_antigravity or ProviderSnapshot(provider="antigravity", online=False, status="offline")
+            claude_code = self._cached_claude_code or ProviderSnapshot(provider="claude_code", online=False, status="offline")
         self._collector_healthy = not any(isinstance(result, Exception) for result in results)
 
         previous = self._latest
@@ -233,6 +266,7 @@ class DashboardService:
                 "7D": self._claude_code.usage_audit(7),
                 "30D": self._claude_code.usage_audit(30),
             } if self._claude_code is not None else {},
+            token_overlap=dict(self._cached_overlap),
             hardware=hardware,
             history=list(self._history),
             recent_signals=self._recent_signal_view(),

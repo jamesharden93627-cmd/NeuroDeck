@@ -181,3 +181,37 @@ def test_claude_code_syncs_v1_messages_proxy_and_deduplicates_jsonl(tmp_path: Pa
         assert snapshot.output_tokens == 700
 
     asyncio.run(run())
+
+
+
+def test_claude_proxy_overlap_tokens_and_incremental_sync(tmp_path: Path) -> None:
+    """验证 /v1/messages 重叠扣重统计与增量水位避免重复全表同步。"""
+
+    from app.schemas.dashboard import OllamaUsageEvent
+
+    repo = HistoryRepository(tmp_path / "neurodeck.db")
+    repo.initialize()
+    now = datetime.now(timezone.utc)
+
+    repo.save_ollama_usage(
+        OllamaUsageEvent(
+            timestamp=now,
+            request_id="ov-1",
+            endpoint="/v1/messages",
+            model="claude-sonnet-4-5:latest",
+            prompt_tokens=3000,
+            completion_tokens=400,
+            status="completed",
+            metric_precision="exact",
+        )
+    )
+    # 首次同步插入 1 条，二次无新增时命中水位直接返回缓存计数
+    first_count = repo.sync_claude_proxy_messages()
+    second_count = repo.sync_claude_proxy_messages()
+    assert first_count == 1
+    assert second_count == 1
+
+    overlap = repo.get_claude_proxy_overlap_tokens()
+    assert overlap["24H"] == 3400
+    assert overlap["7D"] == 3400
+    assert overlap["30D"] == 3400

@@ -46,6 +46,9 @@ class HistoryRepository:
         self._database_path = database_path
         self._retention_days = max(1, retention_days)
         self._last_prune_at = 0.0
+        self._last_synced_proxy_id = -1
+        self._last_synced_jsonl_id = -1
+        self._last_synced_proxy_count = 0
 
     @property
     def database_path(self) -> Path:
@@ -58,6 +61,11 @@ class HistoryRepository:
 
         self._database_path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as connection:
+            auto_vac = connection.execute("PRAGMA auto_vacuum").fetchone()[0]
+            if auto_vac == 0:
+                page_count = connection.execute("PRAGMA page_count").fetchone()[0]
+                if page_count == 0:
+                    connection.execute("PRAGMA auto_vacuum = INCREMENTAL")
             connection.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS trend_points (
@@ -660,13 +668,37 @@ class HistoryRepository:
             )
 
     def sync_claude_proxy_messages(self) -> int:
-        """将经由 :11435 代理的 Anthropic /v1/messages 精确请求同步到 Claude Code 账本。
+        """将经由 :11435 代理的 Anthropic /v1/messages 精确请求增量同步到 Claude Code 账本。
 
-        若同一时段（±15 秒）本地 ~/.claude JSONL 已存在相同 (input, output) 的记录，
-        则跳过同步并清理旧的 proxy 镜像记录，避免本地 Claude Code 双重计数。
+        使用主键水位避免每秒全表扫描；若同一时段（±15 秒）本地 ~/.claude JSONL 已存在
+        相同 (input, output) 的记录，则跳过并清理旧的 proxy 镜像记录，防止双重计数。
         """
 
         with self._connect() as connection:
+            max_proxy_id = int(
+                connection.execute(
+                    """
+                    SELECT COALESCE(MAX(id), 0) FROM ollama_usage_events
+                    WHERE LOWER(endpoint) = '/v1/messages'
+                      AND status = 'completed'
+                      AND metric_precision = 'exact'
+                    """
+                ).fetchone()[0]
+            )
+            max_jsonl_id = int(
+                connection.execute(
+                    """
+                    SELECT COALESCE(MAX(id), 0) FROM claude_code_usage_events
+                    WHERE event_id NOT LIKE 'proxy:%'
+                    """
+                ).fetchone()[0]
+            )
+            if (
+                max_proxy_id == self._last_synced_proxy_id
+                and max_jsonl_id == self._last_synced_jsonl_id
+            ):
+                return self._last_synced_proxy_count
+
             proxy_rows = connection.execute(
                 """
                 SELECT timestamp, request_id, model, prompt_tokens, completion_tokens
@@ -679,6 +711,9 @@ class HistoryRepository:
                 """
             ).fetchall()
             if not proxy_rows:
+                self._last_synced_proxy_id = max_proxy_id
+                self._last_synced_jsonl_id = max_jsonl_id
+                self._last_synced_proxy_count = 0
                 return 0
 
             jsonl_rows = connection.execute(
@@ -766,7 +801,33 @@ class HistoryRepository:
                     """,
                     to_upsert,
                 )
+            self._last_synced_proxy_id = max_proxy_id
+            self._last_synced_jsonl_id = max_jsonl_id
+            self._last_synced_proxy_count = len(to_upsert)
             return len(to_upsert)
+
+    def get_claude_proxy_overlap_tokens(self) -> dict[str, int]:
+        """返回 Ollama 代理与 Claude Code 之间的本地 /v1/messages 重叠 Token，供全端总账精准扣重。"""
+
+        now = datetime.now(timezone.utc)
+        end = self._serialize_time(now)
+        result: dict[str, int] = {}
+        with self._connect() as connection:
+            for key in ("24H", "7D", "30D"):
+                start = self._serialize_time(calendar_range_start(key, now))
+                total = connection.execute(
+                    """
+                    SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0)
+                    FROM ollama_usage_events
+                    WHERE LOWER(endpoint) = '/v1/messages'
+                      AND status = 'completed'
+                      AND metric_precision = 'exact'
+                      AND timestamp >= ? AND timestamp <= ?
+                    """,
+                    (start, end),
+                ).fetchone()[0]
+                result[key] = int(total or 0)
+        return result
 
     def get_claude_code_usage_summary(self) -> ClaudeCodeUsageSummary:
         """从独立账本汇总 Claude Code 用量（含云端/本地拆分）。"""
@@ -1256,6 +1317,12 @@ class HistoryRepository:
         connection.execute(
             "DELETE FROM claude_code_usage_events WHERE timestamp < ?", (cutoff,)
         )
+        # 空间回收：增量归还已删页并温和截断 WAL，避免数据库长期运行体积膨胀。
+        try:
+            connection.execute("PRAGMA incremental_vacuum(200)")
+            connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.Error:
+            pass
         self._last_prune_at = now
 
     @staticmethod
