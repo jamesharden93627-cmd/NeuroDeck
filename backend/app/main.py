@@ -20,11 +20,13 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from app.collectors.antigravity import AntigravityCollector
+from app.collectors.claude_code import ClaudeCodeCollector
 from app.collectors.codex import CodexCollector
 from app.collectors.hardware import HardwareCollector
 from app.collectors.ollama import OllamaCollector
 from app.core.config import settings
 from app.db.antigravity_analytics import query_antigravity_analytics
+from app.db.claude_code_analytics import query_claude_code_analytics
 from app.db.codex_analytics import query_codex_analytics
 from app.db.history import HistoryRange, HistoryRepository
 from app.db.operations import operations_csv, query_operations
@@ -61,6 +63,11 @@ dashboard_service = DashboardService(
     antigravity=AntigravityCollector(
         settings.antigravity_home,
         settings.antigravity_tail_bytes,
+        history_repository=history_repository,
+    ),
+    claude_code=ClaudeCodeCollector(
+        settings.claude_home,
+        settings.claude_tail_bytes,
         history_repository=history_repository,
     ),
     history_repository=history_repository,
@@ -192,6 +199,15 @@ async def antigravity_accounting(
     return dashboard_service.antigravity_accounting({"24H": 1, "7D": 7, "30D": 30}[time_range])
 
 
+@app.get("/api/claude-code/accounting")
+async def claude_code_accounting(
+    time_range: HistoryRange = Query(default="30D", alias="range"),
+) -> dict[str, int]:
+    """返回所选自然日范围的 Claude Code 原始事件与去重后用量。"""
+
+    return dashboard_service.claude_code_accounting({"24H": 1, "7D": 7, "30D": 30}[time_range])
+
+
 @app.get("/api/ollama/requests")
 async def ollama_requests(limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, object]]:
     """读取匿名请求结果，包括失败、取消和缺少精确用量的响应。"""
@@ -250,6 +266,15 @@ async def antigravity_analytics(
     """返回匿名 Antigravity 账本的模型、工作区、会话和自然日分析。"""
 
     return await asyncio.to_thread(query_antigravity_analytics, history_repository, time_range)
+
+
+@app.get("/api/analytics/claude-code", response_model=None)
+async def claude_code_analytics(
+    time_range: HistoryRange = Query(default="24H", alias="range"),
+) -> dict[str, object]:
+    """返回匿名 Claude Code 账本的模型（云端/本地）、工作区、会话和自然日分析。"""
+
+    return await asyncio.to_thread(query_claude_code_analytics, history_repository, time_range)
 
 
 @app.get("/api/analytics/operations", response_model=None)

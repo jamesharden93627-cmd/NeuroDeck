@@ -8,6 +8,7 @@ from collections import deque
 from datetime import datetime, timezone
 
 from app.collectors.antigravity import AntigravityCollector
+from app.collectors.claude_code import ClaudeCodeCollector
 from app.collectors.codex import CodexCollector
 from app.collectors.hardware import HardwareCollector
 from app.collectors.ollama import OllamaCollector
@@ -30,6 +31,7 @@ class DashboardService:
         codex: CodexCollector,
         hardware: HardwareCollector,
         antigravity: AntigravityCollector | None = None,
+        claude_code: ClaudeCodeCollector | None = None,
         history_repository: HistoryRepository | None = None,
         history_sample_interval_seconds: float = 10.0,
     ) -> None:
@@ -37,6 +39,7 @@ class DashboardService:
         self._codex = codex
         self._hardware = hardware
         self._antigravity = antigravity
+        self._claude_code = claude_code
         self._history_repository = history_repository
         self._history_sample_interval_seconds = max(
             1.0,
@@ -74,6 +77,13 @@ class DashboardService:
             return {}
         return self._antigravity.usage_audit(days)
 
+    def claude_code_accounting(self, days: int = 30) -> dict[str, int]:
+        """公开 Claude Code 数值对账结果。"""
+
+        if self._claude_code is None:
+            return {}
+        return self._claude_code.usage_audit(days)
+
     @property
     def latest(self) -> OverviewSnapshot | None:
         """返回最近一次完成的快照。"""
@@ -110,13 +120,19 @@ class DashboardService:
     async def collect(self) -> OverviewSnapshot:
         """并行执行采集器，避免慢数据源形成瀑布等待。"""
 
-        coros: list[Any] = [
+        coros: list[object] = [
             self._ollama.collect(),
             self._codex.collect(),
             self._hardware.collect(),
         ]
+        ag_idx: int | None = None
+        cc_idx: int | None = None
         if self._antigravity is not None:
+            ag_idx = len(coros)
             coros.append(self._antigravity.collect())
+        if self._claude_code is not None:
+            cc_idx = len(coros)
+            coros.append(self._claude_code.collect())
 
         results = await asyncio.gather(*coros, return_exceptions=True)
         ollama = self._provider_or_offline("ollama", results[0])
@@ -126,18 +142,23 @@ class DashboardService:
             if isinstance(results[2], HardwareSnapshot)
             else HardwareSnapshot()
         )
-        if self._antigravity is not None and len(results) > 3:
-            antigravity = self._provider_or_offline("antigravity", results[3])
+        if ag_idx is not None:
+            antigravity = self._provider_or_offline("antigravity", results[ag_idx])
         else:
             antigravity = ProviderSnapshot(provider="antigravity", online=False, status="offline")
+        if cc_idx is not None:
+            claude_code = self._provider_or_offline("claude_code", results[cc_idx])
+        else:
+            claude_code = ProviderSnapshot(provider="claude_code", online=False, status="offline")
         self._collector_healthy = not any(isinstance(result, Exception) for result in results)
 
         previous = self._latest
-        new_signals = self._record_signals(previous, ollama, codex, hardware, antigravity)
+        new_signals = self._record_signals(previous, ollama, codex, hardware, antigravity, claude_code)
         point = TrendPoint(
             ollama_tokens=ollama.total_tokens,
             codex_tokens=codex.total_tokens,
             antigravity_tokens=antigravity.total_tokens,
+            claude_code_tokens=claude_code.total_tokens,
             ollama_tokens_per_second=ollama.tokens_per_second,
             cpu_usage=hardware.cpu_usage,
             gpu_usage=hardware.gpu_usage,
@@ -191,6 +212,7 @@ class DashboardService:
             ollama=ollama,
             codex=codex,
             antigravity=antigravity,
+            claude_code=claude_code,
             # 对账与同一轮快照共享内存状态，避免活跃生成时跨请求比较产生瞬时误差。
             codex_accounting={
                 "24H": self._codex.usage_audit(1),
@@ -202,6 +224,11 @@ class DashboardService:
                 "7D": self._antigravity.usage_audit(7),
                 "30D": self._antigravity.usage_audit(30),
             } if self._antigravity is not None else {},
+            claude_code_accounting={
+                "24H": self._claude_code.usage_audit(1),
+                "7D": self._claude_code.usage_audit(7),
+                "30D": self._claude_code.usage_audit(30),
+            } if self._claude_code is not None else {},
             hardware=hardware,
             history=list(self._history),
             recent_signals=self._recent_signal_view(),
@@ -243,6 +270,7 @@ class DashboardService:
         codex: ProviderSnapshot,
         hardware: HardwareSnapshot,
         antigravity: ProviderSnapshot | None = None,
+        claude_code: ProviderSnapshot | None = None,
     ) -> list[SignalEvent]:
         """只记录状态变化和阈值事件，避免每秒产生无意义噪音。"""
 
@@ -274,6 +302,15 @@ class DashboardService:
                         "ANTIGRAVITY",
                         "CONNECTED",
                         antigravity.model,
+                        "ok",
+                    )
+                )
+            if claude_code is not None and claude_code.online:
+                created.append(
+                    self._push_signal(
+                        "CLAUDE_CODE",
+                        "CONNECTED",
+                        claude_code.model,
                         "ok",
                     )
                 )

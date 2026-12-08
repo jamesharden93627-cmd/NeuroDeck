@@ -12,6 +12,8 @@ from app.core.time_ranges import calendar_range_start
 from app.schemas.dashboard import (
     AntigravityUsageEvent,
     AntigravityUsageSummary,
+    ClaudeCodeUsageEvent,
+    ClaudeCodeUsageSummary,
     CodexUsageEvent,
     CodexUsageSummary,
     OllamaUsageEvent,
@@ -64,6 +66,7 @@ class HistoryRepository:
                     ollama_tokens INTEGER NOT NULL,
                     codex_tokens INTEGER NOT NULL,
                     antigravity_tokens INTEGER NOT NULL DEFAULT 0,
+                    claude_code_tokens INTEGER NOT NULL DEFAULT 0,
                     ollama_tokens_per_second REAL NOT NULL,
                     cpu_usage REAL NOT NULL,
                     gpu_usage REAL NOT NULL,
@@ -137,6 +140,23 @@ class HistoryRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_antigravity_usage_timestamp
                     ON antigravity_usage_events(timestamp);
+
+                CREATE TABLE IF NOT EXISTS claude_code_usage_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    event_id TEXT NOT NULL UNIQUE,
+                    session_id TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    runtime_kind TEXT NOT NULL DEFAULT 'cloud',
+                    workspace_label TEXT NOT NULL DEFAULT '',
+                    input_tokens INTEGER NOT NULL,
+                    output_tokens INTEGER NOT NULL,
+                    cached_tokens INTEGER NOT NULL,
+                    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_tokens INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_claude_code_usage_timestamp
+                    ON claude_code_usage_events(timestamp);
                 """
             )
             self._migrate_usage(connection)
@@ -174,7 +194,11 @@ class HistoryRepository:
             connection.execute(
                 "ALTER TABLE trend_points ADD COLUMN antigravity_tokens INTEGER NOT NULL DEFAULT 0"
             )
-        connection.execute("PRAGMA user_version = 4")
+        if "claude_code_tokens" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN claude_code_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        connection.execute("PRAGMA user_version = 5")
 
     def _migrate_codex_usage(self, connection: sqlite3.Connection) -> None:
         """非破坏补充匿名工作区与活动快照字段，并在升级前保留在线备份。"""
@@ -226,15 +250,16 @@ class HistoryRepository:
                 """
                 INSERT INTO trend_points (
                     timestamp, ollama_tokens, codex_tokens, antigravity_tokens,
-                    ollama_tokens_per_second, cpu_usage, gpu_usage,
+                    claude_code_tokens, ollama_tokens_per_second, cpu_usage, gpu_usage,
                     gpu_temperature_c, ram_usage, vram_usage
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     self._serialize_time(point.timestamp),
                     point.ollama_tokens,
                     point.codex_tokens,
                     point.antigravity_tokens,
+                    point.claude_code_tokens,
                     point.ollama_tokens_per_second,
                     point.cpu_usage,
                     point.gpu_usage,
@@ -285,6 +310,7 @@ class HistoryRepository:
                     MAX(CASE WHEN row_number = 1 THEN ollama_tokens END) AS ollama_tokens,
                     MAX(CASE WHEN row_number = 1 THEN codex_tokens END) AS codex_tokens,
                     MAX(CASE WHEN row_number = 1 THEN antigravity_tokens END) AS antigravity_tokens,
+                    MAX(CASE WHEN row_number = 1 THEN claude_code_tokens END) AS claude_code_tokens,
                     AVG(ollama_tokens_per_second) AS ollama_tokens_per_second,
                     AVG(cpu_usage) AS cpu_usage,
                     AVG(gpu_usage) AS gpu_usage,
@@ -304,6 +330,7 @@ class HistoryRepository:
                 ollama_tokens=row["ollama_tokens"],
                 codex_tokens=row["codex_tokens"],
                 antigravity_tokens=int(row["antigravity_tokens"] or 0),
+                claude_code_tokens=int(row["claude_code_tokens"] or 0),
                 ollama_tokens_per_second=round(row["ollama_tokens_per_second"], 2),
                 cpu_usage=round(row["cpu_usage"], 2),
                 gpu_usage=round(row["gpu_usage"], 2),
@@ -575,6 +602,127 @@ class HistoryRepository:
             range_usage=usage,
         )
 
+    def save_claude_code_usage(self, events: list[ClaudeCodeUsageEvent]) -> None:
+        """批量写入 Claude Code 匿名事件；同一 message.id 后续更大流式值覆盖更新。"""
+
+        if not events:
+            return
+        with self._connect() as connection:
+            connection.executemany(
+                """
+                INSERT INTO claude_code_usage_events (
+                    timestamp, event_id, session_id, model, runtime_kind, workspace_label,
+                    input_tokens, output_tokens, cached_tokens, reasoning_tokens, total_tokens
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(event_id) DO UPDATE SET
+                    model = CASE WHEN excluded.model <> '' THEN excluded.model ELSE model END,
+                    runtime_kind = CASE WHEN excluded.runtime_kind <> '' THEN excluded.runtime_kind ELSE runtime_kind END,
+                    workspace_label = CASE WHEN excluded.workspace_label <> '' THEN excluded.workspace_label ELSE workspace_label END,
+                    input_tokens = CASE WHEN excluded.total_tokens >= total_tokens THEN excluded.input_tokens ELSE input_tokens END,
+                    output_tokens = CASE WHEN excluded.total_tokens >= total_tokens THEN excluded.output_tokens ELSE output_tokens END,
+                    cached_tokens = CASE WHEN excluded.total_tokens >= total_tokens THEN excluded.cached_tokens ELSE cached_tokens END,
+                    reasoning_tokens = CASE WHEN excluded.total_tokens >= total_tokens THEN excluded.reasoning_tokens ELSE reasoning_tokens END,
+                    total_tokens = CASE WHEN excluded.total_tokens >= total_tokens THEN excluded.total_tokens ELSE total_tokens END
+                """,
+                [
+                    (
+                        self._serialize_time(event.timestamp),
+                        event.event_id,
+                        event.session_id,
+                        event.model,
+                        event.runtime_kind,
+                        event.workspace_label,
+                        event.input_tokens,
+                        event.output_tokens,
+                        event.cached_tokens,
+                        event.reasoning_tokens,
+                        event.total_tokens,
+                    )
+                    for event in events
+                ],
+            )
+
+    def get_claude_code_usage_summary(self) -> ClaudeCodeUsageSummary:
+        """从独立账本汇总 Claude Code 用量（含云端/本地拆分）。"""
+
+        now = datetime.now(timezone.utc)
+        ranges = {
+            key: calendar_range_start(key, now)
+            for key in ("24H", "7D", "30D")
+        }
+        local_today = now.astimezone().date()
+        yesterday_start = datetime.combine(
+            local_today - timedelta(days=1), datetime.min.time()
+        ).astimezone(timezone.utc)
+        today_start = ranges["24H"]
+        end = self._serialize_time(now)
+
+        with self._connect() as connection:
+            usage: dict[str, UsageBreakdown] = {}
+            for key, start in ranges.items():
+                row = connection.execute(
+                    """
+                    SELECT
+                        COALESCE(SUM(total_tokens), 0) AS total_tokens,
+                        COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                        COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                        COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
+                        COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,
+                        COUNT(DISTINCT session_id) AS sessions,
+                        COUNT(*) AS completions
+                    FROM claude_code_usage_events
+                    WHERE timestamp >= ? AND timestamp <= ?
+                    """,
+                    (self._serialize_time(start), end),
+                ).fetchone()
+                usage[key] = UsageBreakdown(
+                    total_tokens=int(row["total_tokens"]),
+                    input_tokens=int(row["input_tokens"]),
+                    output_tokens=int(row["output_tokens"]),
+                    cached_tokens=int(row["cached_tokens"]),
+                    reasoning_tokens=int(row["reasoning_tokens"]),
+                    interactions=int(row["sessions"]),
+                    exact_completions=int(row["completions"]),
+                )
+
+            previous_day_tokens = connection.execute(
+                """
+                SELECT COALESCE(SUM(total_tokens), 0)
+                FROM claude_code_usage_events
+                WHERE timestamp >= ? AND timestamp < ?
+                """,
+                (
+                    self._serialize_time(yesterday_start),
+                    self._serialize_time(today_start),
+                ),
+            ).fetchone()[0]
+            split_rows = connection.execute(
+                """
+                SELECT runtime_kind, COALESCE(SUM(total_tokens), 0) AS tokens
+                FROM claude_code_usage_events
+                WHERE timestamp >= ? AND timestamp <= ?
+                GROUP BY runtime_kind
+                """,
+                (self._serialize_time(today_start), end),
+            ).fetchall()
+            split_map = {str(r["runtime_kind"]): int(r["tokens"]) for r in split_rows}
+            latest = connection.execute(
+                """
+                SELECT model FROM claude_code_usage_events
+                WHERE timestamp <= ? AND model <> ''
+                ORDER BY timestamp DESC, id DESC LIMIT 1
+                """,
+                (end,),
+            ).fetchone()
+
+        return ClaudeCodeUsageSummary(
+            model=str(latest["model"]) if latest else "",
+            previous_day_tokens=int(previous_day_tokens),
+            range_usage=usage,
+            cloud_tokens_24h=split_map.get("cloud", 0),
+            local_tokens_24h=split_map.get("local", 0),
+        )
+
     def query_token_volume(self, time_range: HistoryRange) -> list[TokenVolumeBucket]:
         """按小时/自然日返回真实事件增量；补齐空桶，避免柱形图把缺数画成连续活动。"""
 
@@ -610,6 +758,14 @@ class HistoryRepository:
                 """,
                 (start_text, end_text),
             ).fetchall()
+            claude_code_rows = connection.execute(
+                """
+                SELECT timestamp, total_tokens AS tokens
+                FROM claude_code_usage_events
+                WHERE timestamp >= ? AND timestamp <= ?
+                """,
+                (start_text, end_text),
+            ).fetchall()
 
         # 处理：先转本机时区再截断，7D/30D 的柱子严格对应界面所说的自然日。
         def bucket_start(value: str) -> datetime:
@@ -618,10 +774,15 @@ class HistoryRepository:
                 return parsed.replace(minute=0, second=0, microsecond=0)
             return parsed.replace(hour=0, minute=0, second=0, microsecond=0)
 
-        for provider, rows in (("codex", codex_rows), ("ollama", ollama_rows), ("antigravity", antigravity_rows)):
+        for provider, rows in (
+            ("codex", codex_rows),
+            ("ollama", ollama_rows),
+            ("antigravity", antigravity_rows),
+            ("claude_code", claude_code_rows),
+        ):
             for row in rows:
                 bucket = bucket_start(row["timestamp"])
-                values = totals.setdefault(bucket, {"ollama": 0, "codex": 0, "antigravity": 0})
+                values = totals.setdefault(bucket, {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
                 values[provider] += int(row["tokens"])
 
         cursor = start.astimezone()
@@ -636,13 +797,14 @@ class HistoryRepository:
 
         buckets: list[TokenVolumeBucket] = []
         while cursor <= end_bucket:
-            values = totals.get(cursor, {"ollama": 0, "codex": 0, "antigravity": 0})
+            values = totals.get(cursor, {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
             buckets.append(
                 TokenVolumeBucket(
                     timestamp=cursor.astimezone(timezone.utc),
                     ollama_tokens=values["ollama"],
                     codex_tokens=values["codex"],
                     antigravity_tokens=values["antigravity"],
+                    claude_code_tokens=values["claude_code"],
                 )
             )
             cursor += step
@@ -689,9 +851,22 @@ class HistoryRepository:
                 """,
                 (start_text, end_text),
             ).fetchall()
+            claude_code_rows = connection.execute(
+                """
+                SELECT timestamp, total_tokens AS tokens
+                FROM claude_code_usage_events
+                WHERE timestamp >= ? AND timestamp <= ?
+                """,
+                (start_text, end_text),
+            ).fetchall()
 
         # 处理：按相对范围起点分桶，可避免 SQLite 时区函数与本地自然日起点产生偏差。
-        for provider, rows in (("codex", codex_rows), ("ollama", ollama_rows), ("antigravity", antigravity_rows)):
+        for provider, rows in (
+            ("codex", codex_rows),
+            ("ollama", ollama_rows),
+            ("antigravity", antigravity_rows),
+            ("claude_code", claude_code_rows),
+        ):
             for row in rows:
                 timestamp = datetime.fromisoformat(row["timestamp"]).astimezone(timezone.utc)
                 bucket_index = max(
@@ -700,7 +875,7 @@ class HistoryRepository:
                 )
                 values = increments.setdefault(
                     bucket_index,
-                    {"ollama": 0, "codex": 0, "antigravity": 0},
+                    {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
                 )
                 values[provider] += int(row["tokens"])
 
@@ -709,19 +884,25 @@ class HistoryRepository:
         ollama_total = 0
         codex_total = 0
         antigravity_total = 0
+        claude_code_total = 0
         points = [
             TokenActivityPoint(
                 timestamp=start,
                 ollama_tokens=0,
                 codex_tokens=0,
                 antigravity_tokens=0,
+                claude_code_tokens=0,
             )
         ]
         for bucket_index in range(last_bucket + 1):
-            values = increments.get(bucket_index, {"ollama": 0, "codex": 0, "antigravity": 0})
+            values = increments.get(
+                bucket_index,
+                {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
+            )
             ollama_total += values["ollama"]
             codex_total += values["codex"]
             antigravity_total += values["antigravity"]
+            claude_code_total += values["claude_code"]
             bucket_end = min(
                 now,
                 start + timedelta(seconds=(bucket_index + 1) * bucket_seconds),
@@ -732,6 +913,7 @@ class HistoryRepository:
                     ollama_tokens=ollama_total,
                     codex_tokens=codex_total,
                     antigravity_tokens=antigravity_total,
+                    claude_code_tokens=claude_code_total,
                 )
             )
         return points
@@ -944,6 +1126,9 @@ class HistoryRepository:
         )
         connection.execute(
             "DELETE FROM antigravity_usage_events WHERE timestamp < ?", (cutoff,)
+        )
+        connection.execute(
+            "DELETE FROM claude_code_usage_events WHERE timestamp < ?", (cutoff,)
         )
         self._last_prune_at = now
 

@@ -83,6 +83,7 @@ class TrendPoint(BaseModel):
     ollama_tokens: int = 0
     codex_tokens: int = 0
     antigravity_tokens: int = 0
+    claude_code_tokens: int = 0
     ollama_tokens_per_second: float = 0.0
     cpu_usage: float = 0.0
     gpu_usage: float = 0.0
@@ -155,6 +156,22 @@ class AntigravityUsageEvent(BaseModel):
     total_tokens: int = 0
 
 
+class ClaudeCodeUsageEvent(BaseModel):
+    """一次从 Claude Code 本地 JSONL 提取的匿名 Token 用量事件（兼容云端与本地模型）。"""
+
+    timestamp: datetime = Field(default_factory=utc_now)
+    event_id: str
+    session_id: str
+    model: str = ""
+    runtime_kind: str = "cloud"  # "cloud" | "local"
+    workspace_label: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    total_tokens: int = 0
+
+
 class TokenVolumeBucket(BaseModel):
     """按小时或自然日聚合的供应商 Token 增量。"""
 
@@ -162,6 +179,7 @@ class TokenVolumeBucket(BaseModel):
     ollama_tokens: int = 0
     codex_tokens: int = 0
     antigravity_tokens: int = 0
+    claude_code_tokens: int = 0
 
 
 class TokenActivityPoint(BaseModel):
@@ -171,6 +189,7 @@ class TokenActivityPoint(BaseModel):
     ollama_tokens: int = 0
     codex_tokens: int = 0
     antigravity_tokens: int = 0
+    claude_code_tokens: int = 0
 
 
 class CodexUsageSummary(BaseModel):
@@ -187,6 +206,16 @@ class AntigravityUsageSummary(BaseModel):
     model: str = ""
     previous_day_tokens: int = 0
     range_usage: dict[str, UsageBreakdown] = Field(default_factory=dict)
+
+
+class ClaudeCodeUsageSummary(BaseModel):
+    """Claude Code 持久化事件在常用自然日范围内的汇总（含云端/本地分类）。"""
+
+    model: str = ""
+    previous_day_tokens: int = 0
+    range_usage: dict[str, UsageBreakdown] = Field(default_factory=dict)
+    cloud_tokens_24h: int = 0
+    local_tokens_24h: int = 0
 
 
 class OllamaUsageSummary(BaseModel):
@@ -227,8 +256,12 @@ class OverviewSnapshot(BaseModel):
     antigravity: ProviderSnapshot = Field(
         default_factory=lambda: ProviderSnapshot(provider="antigravity", online=False, status="offline")
     )
+    claude_code: ProviderSnapshot = Field(
+        default_factory=lambda: ProviderSnapshot(provider="claude_code", online=False, status="offline")
+    )
     codex_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     antigravity_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
+    claude_code_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     hardware: HardwareSnapshot
     history: list[TrendPoint] = Field(default_factory=list)
     recent_signals: list[SignalEvent] = Field(default_factory=list)
@@ -246,8 +279,12 @@ class RealtimeUpdate(BaseModel):
     antigravity: ProviderSnapshot = Field(
         default_factory=lambda: ProviderSnapshot(provider="antigravity", online=False, status="offline")
     )
+    claude_code: ProviderSnapshot = Field(
+        default_factory=lambda: ProviderSnapshot(provider="claude_code", online=False, status="offline")
+    )
     codex_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     antigravity_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
+    claude_code_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     hardware: HardwareSnapshot
     history_point: TrendPoint | None = None
     # 兼容：旧版前端会读取 history.at(-1)；保留空数组可避免热升级时页面崩溃。
@@ -265,8 +302,10 @@ class RealtimeUpdate(BaseModel):
             ollama=snapshot.ollama,
             codex=snapshot.codex,
             antigravity=snapshot.antigravity,
+            claude_code=snapshot.claude_code,
             codex_accounting=snapshot.codex_accounting,
             antigravity_accounting=snapshot.antigravity_accounting,
+            claude_code_accounting=snapshot.claude_code_accounting,
             hardware=snapshot.hardware,
             history_point=snapshot.history[-1] if snapshot.history else None,
             recent_signals=snapshot.recent_signals,

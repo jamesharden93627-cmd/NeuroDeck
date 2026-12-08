@@ -35,6 +35,10 @@ class Settings:
         os.getenv("ANTIGRAVITY_HOME", str(Path.home() / ".gemini" / "antigravity"))
     ).expanduser()
     antigravity_tail_bytes: int = int(os.getenv("NEURODECK_ANTIGRAVITY_TAIL_BYTES", "2097152"))
+    claude_home: Path = Path(
+        os.getenv("CLAUDE_HOME", str(Path.home() / ".claude"))
+    ).expanduser()
+    claude_tail_bytes: int = int(os.getenv("NEURODECK_CLAUDE_TAIL_BYTES", "2097152"))
     database_path: Path = Path(
         os.getenv(
             "NEURODECK_DATABASE_PATH",
