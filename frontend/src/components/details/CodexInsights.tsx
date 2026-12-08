@@ -3,13 +3,23 @@ import { useTranslation } from "react-i18next";
 
 import type {
   CodexActivityHeatmapCell,
-  CodexAnalyticsResponse,
   CodexTimelineUsage,
+  ProviderInsightsData,
 } from "../../types/codexAnalytics";
 import { formatCompact } from "../../utils/format";
 
-interface CodexInsightsProps {
-  data: CodexAnalyticsResponse;
+export type InsightCacheMode = "included" | "separate";
+
+export interface CodexInsightsProps {
+  data: ProviderInsightsData;
+  /** Codex 的 input_tokens 已含缓存；Antigravity 与 Claude Code 的 input_tokens 与 cached_tokens 相互独立。 */
+  cacheMode?: InsightCacheMode;
+  /** 是否在构成图与图例中单独拆出推理（Thinking/Reasoning）分项。 */
+  showReasoning?: boolean;
+  /** 热力图主色调 RGB（例如 Codex "34, 211, 167"，Antigravity "245, 158, 11"，Claude Code "244, 63, 94"）。 */
+  accentRgb?: string;
+  /** 面板 DOM ID 前缀，避免不同 Provider 页复用时出现重复 ID。 */
+  idPrefix?: string;
 }
 
 interface CompositionPart {
@@ -19,16 +29,31 @@ interface CompositionPart {
   value: number;
 }
 
-/** 处理：缓存属于输入、推理属于输出，先扣除父项再堆叠，避免图表重复计算。 */
-function compositionParts(item: CodexTimelineUsage, labels: Record<CompositionPart["key"], string>): CompositionPart[] {
-  const cached = Math.min(item.cached_tokens, item.input_tokens);
-  const reasoning = Math.min(item.reasoning_tokens, item.output_tokens);
-  return [
-    { key: "uncached", label: labels.uncached, color: "#4f8cff", value: Math.max(0, item.input_tokens - cached) },
+/** 处理：按 Provider 口径拆分非缓存输入、缓存输入、可见输出与推理分项，确保各色块之和等于真实 Token。 */
+function compositionParts(
+  item: CodexTimelineUsage,
+  labels: Record<CompositionPart["key"], string>,
+  cacheMode: InsightCacheMode,
+  showReasoning: boolean,
+): CompositionPart[] {
+  const cached = cacheMode === "included"
+    ? Math.min(item.cached_tokens, item.input_tokens)
+    : Math.max(0, item.cached_tokens);
+  const uncached = cacheMode === "included"
+    ? Math.max(0, item.input_tokens - cached)
+    : Math.max(0, item.input_tokens);
+  const reasoning = showReasoning
+    ? Math.min(item.reasoning_tokens ?? 0, item.output_tokens)
+    : 0;
+  const parts: CompositionPart[] = [
+    { key: "uncached", label: labels.uncached, color: "#4f8cff", value: uncached },
     { key: "cached", label: labels.cached, color: "#22d3a7", value: cached },
     { key: "visible", label: labels.visible, color: "#f6b84a", value: Math.max(0, item.output_tokens - reasoning) },
-    { key: "reasoning", label: labels.reasoning, color: "#a78bfa", value: reasoning },
   ];
+  if (showReasoning) {
+    parts.push({ key: "reasoning", label: labels.reasoning, color: "#a78bfa", value: reasoning });
+  }
+  return parts;
 }
 
 function deltaPercent(current: number, baseline: number): number | null {
@@ -36,11 +61,12 @@ function deltaPercent(current: number, baseline: number): number | null {
 }
 
 /** 功能：显示今日值及其相对昨日、7 日均值和 30 日均值的变化。 */
-function BaselineComparison({ data }: CodexInsightsProps) {
+function BaselineComparison({ data, idPrefix = "codex" }: CodexInsightsProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage?.startsWith("zh") ? "zh-CN" : "en-US";
   const baseline = data.baseline_comparison;
   if (!baseline) return null;
+  const headingId = `${idPrefix}-comparison-title`;
   const cards = [
     { key: "today", label: t("codexInsights.today"), value: baseline.today_tokens, delta: null },
     { key: "yesterday", label: t("codexInsights.yesterday"), value: baseline.yesterday_tokens, delta: deltaPercent(baseline.today_tokens, baseline.yesterday_tokens) },
@@ -48,9 +74,9 @@ function BaselineComparison({ data }: CodexInsightsProps) {
     { key: "average30d", label: t("codexInsights.average30d"), value: baseline.average_30d_tokens, delta: deltaPercent(baseline.today_tokens, baseline.average_30d_tokens) },
   ];
   return (
-    <section className="codex-insight-section" aria-labelledby="codex-comparison-title">
+    <section className="codex-insight-section" aria-labelledby={headingId}>
       <header className="codex-insight-heading">
-        <div><span className="eyeline">COMPARE / 01</span><h3 id="codex-comparison-title">{t("codexInsights.comparisonTitle")}</h3></div>
+        <div><span className="eyeline">COMPARE / 01</span><h3 id={headingId}>{t("codexInsights.comparisonTitle")}</h3></div>
         <p>{t("codexInsights.comparisonDescription")}</p>
       </header>
       <div className="codex-baseline-grid">
@@ -73,9 +99,15 @@ function BaselineComparison({ data }: CodexInsightsProps) {
 }
 
 /** 功能：绘制按小时/自然日分桶的 Token 构成堆叠图。 */
-function CompositionChart({ data }: CodexInsightsProps) {
+function CompositionChart({
+  data,
+  cacheMode = "included",
+  showReasoning = true,
+  idPrefix = "codex",
+}: CodexInsightsProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage?.startsWith("zh") ? "zh-CN" : "en-US";
+  const headingId = `${idPrefix}-composition-title`;
   const timeline = useMemo(() => data.timeline ?? [], [data.timeline]);
   const labels = {
     uncached: t("codexInsights.uncachedInput"),
@@ -97,15 +129,21 @@ function CompositionChart({ data }: CodexInsightsProps) {
   const tickIndexes = new Set(timeline.map((_, index) => index).filter(index => (
     index === 0 || index === timeline.length - 1 || index % Math.max(1, Math.ceil(timeline.length / 6)) === 0
   )));
+  const legendParts = compositionParts(
+    { input_tokens: 0, cached_tokens: 0, output_tokens: 0, reasoning_tokens: 0, total_tokens: 0, completions: 0, sessions: 0, timestamp: "" },
+    labels,
+    cacheMode,
+    showReasoning,
+  );
 
   return (
-    <section className="codex-insight-section" aria-labelledby="codex-composition-title">
+    <section className="codex-insight-section" aria-labelledby={headingId}>
       <header className="codex-insight-heading">
-        <div><span className="eyeline">COMPOSITION / 02</span><h3 id="codex-composition-title">{t("codexInsights.compositionTitle")}</h3></div>
-        <p>{t("codexInsights.compositionDescription")}</p>
+        <div><span className="eyeline">COMPOSITION / 02</span><h3 id={headingId}>{t("codexInsights.compositionTitle")}</h3></div>
+        <p>{cacheMode === "separate" ? t("codexInsights.compositionDescriptionSeparate") : t("codexInsights.compositionDescription")}</p>
       </header>
       <div className="codex-chart-legend" aria-label={t("codexInsights.compositionTitle")}>
-        {compositionParts({ input_tokens: 0, cached_tokens: 0, output_tokens: 0, reasoning_tokens: 0, total_tokens: 0, completions: 0, sessions: 0, timestamp: "" }, labels).map(part => (
+        {legendParts.map(part => (
           <span key={part.key}><i style={{ background: part.color }} />{part.label}</span>
         ))}
       </div>
@@ -119,7 +157,7 @@ function CompositionChart({ data }: CodexInsightsProps) {
             {timeline.map((item, index) => {
               const x = chart.plot.left + chart.slot * index + (chart.slot - chart.barWidth) / 2;
               let cumulative = 0;
-              const parts = compositionParts(item, labels);
+              const parts = compositionParts(item, labels, cacheMode, showReasoning);
               const detail = `${timeFormatter.format(new Date(item.timestamp))} · ${t("codexInsights.bucketTotal")} ${item.total_tokens.toLocaleString(locale)} Token · ${parts.map(part => `${part.label} ${part.value.toLocaleString(locale)}`).join(" · ")}`;
               return <g key={item.timestamp} tabIndex={0} aria-label={detail}>
                 <title>{detail}</title>
@@ -140,9 +178,14 @@ function CompositionChart({ data }: CodexInsightsProps) {
 }
 
 /** 功能：将近 30 日活动汇总为固定 7×24 热力矩阵。 */
-function ActivityHeatmap({ data }: CodexInsightsProps) {
+function ActivityHeatmap({
+  data,
+  accentRgb = "34, 211, 167",
+  idPrefix = "codex",
+}: CodexInsightsProps) {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage?.startsWith("zh") ? "zh-CN" : "en-US";
+  const headingId = `${idPrefix}-heatmap-title`;
   const cells = data.activity_heatmap ?? [];
   const max = Math.max(0, ...cells.map(cell => cell.total_tokens));
   const weekdays = Array.from({ length: 7 }, (_, index) => t(`codexInsights.weekdays.${index}`));
@@ -158,9 +201,9 @@ function ActivityHeatmap({ data }: CodexInsightsProps) {
     events: cell.events,
   });
   return (
-    <section className="codex-insight-section" aria-labelledby="codex-heatmap-title">
+    <section className="codex-insight-section" aria-labelledby={headingId}>
       <header className="codex-insight-heading">
-        <div><span className="eyeline">ACTIVITY / 03</span><h3 id="codex-heatmap-title">{t("codexInsights.heatmapTitle")}</h3></div>
+        <div><span className="eyeline">ACTIVITY / 03</span><h3 id={headingId}>{t("codexInsights.heatmapTitle")}</h3></div>
         <p>{t("codexInsights.heatmapDescription")}</p>
       </header>
       <div className="codex-svg-scroll">
@@ -172,6 +215,9 @@ function ActivityHeatmap({ data }: CodexInsightsProps) {
           {Array.from({ length: 7 }, (_, weekday) => Array.from({ length: 24 }, (_, hour) => {
             const cell = byPosition.get(`${weekday}-${hour}`) ?? { weekday, hour, total_tokens: 0, events: 0 };
             const intensity = max > 0 ? Math.pow(cell.total_tokens / max, 0.55) : 0;
+            const fill = cell.total_tokens > 0
+              ? `rgba(${accentRgb}, ${0.22 + intensity * 0.78})`
+              : "var(--heatmap-empty, rgba(255, 255, 255, 0.05))";
             const label = labelFor(cell);
             return <rect
               key={`${weekday}-${hour}`}
@@ -182,23 +228,30 @@ function ActivityHeatmap({ data }: CodexInsightsProps) {
               rx="3"
               tabIndex={0}
               aria-label={label}
-              style={{ fill: `rgba(34, 211, 167, ${0.07 + intensity * 0.93})` }}
+              style={{ fill }}
             ><title>{label}</title></rect>;
           }))}
         </svg>
       </div>
-      <div className="codex-heat-legend"><span>{t("codexInsights.less")}</span>{[0.08, 0.28, 0.5, 0.72, 1].map(level => <i key={level} style={{ background: `rgba(34, 211, 167, ${level})` }} />)}<span>{t("codexInsights.more")}</span></div>
+      <div className="codex-heat-legend">
+        <span>{t("codexInsights.less")}</span>
+        <i style={{ background: "var(--heatmap-empty, rgba(255, 255, 255, 0.05))" }} />
+        {[0.28, 0.5, 0.74, 1].map(level => (
+          <i key={level} style={{ background: `rgba(${accentRgb}, ${level})` }} />
+        ))}
+        <span>{t("codexInsights.more")}</span>
+      </div>
     </section>
   );
 }
 
-/** 功能：组合个人监测优先级最高的环比、Token 构成和活动热力图。 */
-export function CodexInsights({ data }: CodexInsightsProps) {
+/** 功能：组合个人监测优先级最高的环比、Token 构成和活动热力图（供 Codex / Antigravity / Claude Code 共用）。 */
+export function CodexInsights(props: CodexInsightsProps) {
   return (
     <div className="codex-insights">
-      <BaselineComparison data={data} />
-      <CompositionChart data={data} />
-      <ActivityHeatmap data={data} />
+      <BaselineComparison {...props} />
+      <CompositionChart {...props} />
+      <ActivityHeatmap {...props} />
     </div>
   );
 }

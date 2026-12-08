@@ -5,6 +5,7 @@ import { useAntigravityAnalytics } from "../../hooks/useAntigravityAnalytics";
 import type { CodexModelUsage, CodexWorkspaceUsage } from "../../types/codexAnalytics";
 import type { TimeRange } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
+import { CodexInsights } from "./CodexInsights";
 
 interface AntigravityAnalyticsProps {
   range: TimeRange;
@@ -114,6 +115,14 @@ export function AntigravityAnalytics({ range }: AntigravityAnalyticsProps) {
               <dd>{data.summary.cache_ratio.toFixed(0)}%</dd>
             </div>
           </dl>
+
+          <CodexInsights
+            data={data}
+            cacheMode="separate"
+            showReasoning={false}
+            accentRgb="245, 158, 11"
+            idPrefix="antigravity"
+          />
 
           <div className="ledger-dimensions">
             {/* 1. 模型分布 */}

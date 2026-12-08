@@ -50,3 +50,7 @@ def test_antigravity_analytics_groups_models_workspaces_and_sessions(tmp_path) -
     assert analytics["workspaces"][0]["total_tokens"] == 3000
     assert analytics["sessions"][0]["session"] == "AG-SESSION-"
     assert analytics["daily"][-1]["total_tokens"] == 4500
+    assert analytics["baseline_comparison"]["today_tokens"] == 4500
+    assert sum(item["total_tokens"] for item in analytics["timeline"]) == 4500
+    assert sum(item["total_tokens"] for item in analytics["activity_heatmap"]) == 4500
+    assert len(analytics["activity_heatmap"]) == 7 * 24

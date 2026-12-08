@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useClaudeCodeAnalytics } from "../../hooks/useClaudeCodeAnalytics";
 import type { TimeRange } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
+import { CodexInsights } from "./CodexInsights";
 
 interface ClaudeCodeAnalyticsProps {
   range: TimeRange;
@@ -55,6 +56,37 @@ export function ClaudeCodeAnalytics({ range }: ClaudeCodeAnalyticsProps) {
         </div>
       ) : (
         <>
+          {data.summary ? (
+            <dl className="ledger-summary" aria-label="Claude Code Ledger Summary">
+              <div>
+                <dt>{isZh ? "全量吞吐" : "Total Tokens"}</dt>
+                <dd title={data.summary.total_tokens.toLocaleString(locale)}>
+                  {formatCompact(data.summary.total_tokens)}
+                </dd>
+              </div>
+              <div>
+                <dt>{isZh ? "活跃会话" : "Sessions"}</dt>
+                <dd>{data.summary.sessions}</dd>
+              </div>
+              <div>
+                <dt>{isZh ? "工作区项目" : "Workspaces"}</dt>
+                <dd>{data.summary.workspaces}</dd>
+              </div>
+              <div>
+                <dt>{isZh ? "涉及模型" : "Models"}</dt>
+                <dd>{data.summary.models}</dd>
+              </div>
+              <div>
+                <dt>{isZh ? "响应次数" : "Responses"}</dt>
+                <dd>{data.summary.completions}</dd>
+              </div>
+              <div>
+                <dt>{isZh ? "上下文缓存率" : "Cache Ratio"}</dt>
+                <dd>{data.summary.cache_ratio.toFixed(0)}%</dd>
+              </div>
+            </dl>
+          ) : null}
+
           {/* 云端 vs 本地模型比例条 */}
           {cloud && local ? (
             <div className="cc-runtime-split">
@@ -74,6 +106,14 @@ export function ClaudeCodeAnalytics({ range }: ClaudeCodeAnalyticsProps) {
               </div>
             </div>
           ) : null}
+
+          <CodexInsights
+            data={data}
+            cacheMode="separate"
+            showReasoning={true}
+            accentRgb="244, 63, 94"
+            idPrefix="claude-code"
+          />
 
           <div className="codex-ledger-grid">
             <article className="codex-ledger-subpanel">

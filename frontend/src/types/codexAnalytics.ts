@@ -42,8 +42,15 @@ export interface CodexDailyUsage extends CodexLedgerUsage {
   day: string;
 }
 
-export interface CodexAnalyticsResponse {
-  provider: "codex";
+export interface ProviderInsightsData {
+  range: TimeRange;
+  baseline_comparison?: CodexBaselineComparison;
+  timeline?: CodexTimelineUsage[];
+  activity_heatmap?: CodexActivityHeatmapCell[];
+}
+
+export interface CodexAnalyticsResponse extends ProviderInsightsData {
+  provider: "codex" | "antigravity" | "claude_code";
   range: TimeRange;
   start: string;
   updated_at: string;
@@ -56,9 +63,6 @@ export interface CodexAnalyticsResponse {
   local_start?: string;
   local_end?: string;
   period_comparison?: CodexPeriodUsage[];
-  baseline_comparison?: CodexBaselineComparison;
-  timeline?: CodexTimelineUsage[];
-  activity_heatmap?: CodexActivityHeatmapCell[];
 }
 
 /** 功能：不同范围共用的今日环比基线，所有值均来自同一账本水位。 */

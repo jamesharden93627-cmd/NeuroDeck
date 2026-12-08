@@ -7,6 +7,12 @@ from typing import Any
 import sqlite3
 
 from app.core.time_ranges import calendar_range_start
+from app.db.analytics_insights import (
+    compute_activity_heatmap,
+    compute_baseline_comparison,
+    compute_timeline,
+    query_heatmap_rows,
+)
 from app.db.history import HistoryRange, HistoryRepository
 
 
@@ -49,19 +55,20 @@ def query_antigravity_analytics(
     time_range: HistoryRange,
 ) -> dict[str, object]:
     """按与 Codex 相同口径返回 Antigravity 账本的模型、工作区与会话分析。"""
-    now = datetime.now().astimezone()
+    now = datetime.now(timezone.utc)
     start = calendar_range_start(time_range, now)
 
     with repository._connect() as connection:
         connection.row_factory = sqlite3.Row
-        watermark = connection.execute(
+        connection.execute("BEGIN")
+        watermark = int(connection.execute(
             "SELECT COALESCE(MAX(id), 0) FROM antigravity_usage_events"
-        ).fetchone()[0]
+        ).fetchone()[0])
 
         start_text = repository._serialize_time(start)
         end_text = repository._serialize_time(now)
 
-        rows = connection.execute(
+        rows = [dict(row) for row in connection.execute(
             """
             SELECT id, timestamp, session_id, model, workspace_label,
                    input_tokens, output_tokens, cached_tokens, total_tokens
@@ -70,7 +77,13 @@ def query_antigravity_analytics(
             ORDER BY timestamp ASC, id ASC
             """,
             (start_text, end_text, watermark),
-        ).fetchall()
+        ).fetchall()]
+        baselines = compute_baseline_comparison(
+            connection, repository, "antigravity_usage_events", now, watermark
+        )
+        heatmap_rows = query_heatmap_rows(
+            connection, repository, "antigravity_usage_events", now, watermark
+        )
 
     totals = _empty_usage()
     models: dict[str, dict[str, Any]] = {}
@@ -180,6 +193,9 @@ def query_antigravity_analytics(
         "start": start.isoformat(),
         "local_start": start.astimezone().isoformat(),
         "local_end": now.astimezone().isoformat(),
+        "baseline_comparison": baselines,
+        "timeline": compute_timeline(rows, start, now, time_range),
+        "activity_heatmap": compute_activity_heatmap(heatmap_rows),
         "updated_at": now.isoformat(),
         "snapshot_id": watermark,
         "summary": summary,

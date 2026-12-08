@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.core.time_ranges import calendar_range_start
+from app.db.analytics_insights import (
+    compute_activity_heatmap,
+    compute_baseline_comparison,
+    compute_timeline,
+    query_heatmap_rows,
+)
 from app.db.history import HistoryRange, HistoryRepository
 
 
@@ -27,7 +33,7 @@ def _empty_usage() -> dict[str, Any]:
     }
 
 
-def _add_usage(target: dict[str, Any], row: sqlite3.Row) -> None:
+def _add_usage(target: dict[str, Any], row: dict[str, Any] | sqlite3.Row) -> None:
     for field in _TOKEN_FIELDS:
         target[field] += int(row[field])
     target["completions"] += 1
@@ -48,19 +54,20 @@ def query_claude_code_analytics(
 ) -> dict[str, object]:
     """返回 Claude Code 账本的模型（含云端/本地标签）、工作区、会话和每日分析。"""
 
-    now = datetime.now().astimezone()
+    now = datetime.now(timezone.utc)
     start = calendar_range_start(time_range, now)
 
     with repository._connect() as connection:
         connection.row_factory = sqlite3.Row
-        watermark = connection.execute(
+        connection.execute("BEGIN")
+        watermark = int(connection.execute(
             "SELECT COALESCE(MAX(id), 0) FROM claude_code_usage_events"
-        ).fetchone()[0]
+        ).fetchone()[0])
 
         start_text = repository._serialize_time(start)
         end_text = repository._serialize_time(now)
 
-        rows = connection.execute(
+        rows = [dict(row) for row in connection.execute(
             """
             SELECT id, timestamp, session_id, model, runtime_kind, workspace_label,
                    input_tokens, output_tokens, cached_tokens, reasoning_tokens, total_tokens
@@ -69,7 +76,13 @@ def query_claude_code_analytics(
             ORDER BY timestamp ASC, id ASC
             """,
             (start_text, end_text, watermark),
-        ).fetchall()
+        ).fetchall()]
+        baselines = compute_baseline_comparison(
+            connection, repository, "claude_code_usage_events", now, watermark
+        )
+        heatmap_rows = query_heatmap_rows(
+            connection, repository, "claude_code_usage_events", now, watermark
+        )
 
     totals = _empty_usage()
     runtime_split: dict[str, dict[str, Any]] = {
@@ -167,7 +180,7 @@ def query_claude_code_analytics(
     ]
 
     day_count = {"24H": 1, "7D": 7, "30D": 30}[time_range]
-    today = now.date()
+    today = now.astimezone().date()
     daily_rows = []
     for offset in range(day_count - 1, -1, -1):
         day_str = (today - timedelta(days=offset)).isoformat()
@@ -179,11 +192,29 @@ def query_claude_code_analytics(
             }
         )
 
+    summary = _public_usage(totals)
+    summary.update({
+        "models": len([key for key in models if key]),
+        "workspaces": len([key for key in workspaces if key]),
+        "cache_ratio": (
+            (summary["cached_tokens"] / (summary["input_tokens"] + summary["cached_tokens"]) * 100)
+            if (summary["input_tokens"] + summary["cached_tokens"]) > 0
+            else 0
+        ),
+    })
+
     return {
         "provider": "claude_code",
         "range": time_range,
+        "start": start.isoformat(),
+        "local_start": start.astimezone().isoformat(),
+        "local_end": now.astimezone().isoformat(),
+        "baseline_comparison": baselines,
+        "timeline": compute_timeline(rows, start, now, time_range),
+        "activity_heatmap": compute_activity_heatmap(heatmap_rows),
         "updated_at": now.isoformat(),
-        "snapshot_id": int(watermark),
+        "snapshot_id": watermark,
+        "summary": summary,
         "totals": _public_usage(totals),
         "runtime_split": {
             "cloud": {**_public_usage(runtime_split["cloud"]), "share_percent": share(runtime_split["cloud"]["total_tokens"])},

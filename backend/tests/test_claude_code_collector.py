@@ -109,6 +109,13 @@ def test_claude_code_collector_deduplicates_message_id_and_splits_cloud_vs_local
         assert isinstance(runtime_split, dict)
         assert runtime_split["cloud"]["total_tokens"] == 2900
         assert runtime_split["local"]["total_tokens"] == 1200
+        assert analytics["summary"]["total_tokens"] == 4100
+        assert analytics["summary"]["models"] == 2
+        assert analytics["summary"]["workspaces"] == 1
+        assert analytics["baseline_comparison"]["today_tokens"] == 4100
+        assert sum(item["total_tokens"] for item in analytics["timeline"]) == 4100
+        assert sum(item["total_tokens"] for item in analytics["activity_heatmap"]) == 4100
+        assert len(analytics["activity_heatmap"]) == 7 * 24
 
     asyncio.run(run())
 

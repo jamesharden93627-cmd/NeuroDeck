@@ -7,6 +7,12 @@ from typing import Any
 import sqlite3
 
 from app.core.time_ranges import calendar_range_start
+from app.db.analytics_insights import (
+    compute_activity_heatmap,
+    compute_baseline_comparison,
+    compute_timeline,
+    query_heatmap_rows,
+)
 from app.db.history import HistoryRange, HistoryRepository
 
 
@@ -92,35 +98,7 @@ def _period_comparison(
 def _timeline(rows: list[dict[str, Any]], start: datetime, now: datetime, time_range: HistoryRange) -> list[dict[str, Any]]:
     """按今日小时或长范围自然日生成构成趋势，并显式补齐没有事件的时间桶。"""
 
-    buckets: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        local_time = datetime.fromisoformat(str(row["timestamp"])).astimezone()
-        key = (
-            local_time.replace(minute=0, second=0, microsecond=0).isoformat()
-            if time_range == "24H"
-            else local_time.date().isoformat()
-        )
-        usage = buckets.setdefault(key, _empty_usage())
-        _add_usage(usage, row)
-
-    result: list[dict[str, Any]] = []
-    if time_range == "24H":
-        cursor = start.astimezone().replace(minute=0, second=0, microsecond=0)
-        end = now.astimezone().replace(minute=0, second=0, microsecond=0)
-        while cursor <= end:
-            key = cursor.isoformat()
-            result.append({"timestamp": key, **_public_usage(buckets.get(key, _empty_usage()))})
-            cursor += timedelta(hours=1)
-        return result
-
-    day = start.astimezone().date()
-    end_day = now.astimezone().date()
-    while day <= end_day:
-        key = day.isoformat()
-        timestamp = datetime.combine(day, datetime.min.time()).astimezone().isoformat()
-        result.append({"timestamp": timestamp, **_public_usage(buckets.get(key, _empty_usage()))})
-        day += timedelta(days=1)
-    return result
+    return compute_timeline(rows, start, now, time_range)
 
 
 def _baseline_comparison(
@@ -131,54 +109,13 @@ def _baseline_comparison(
 ) -> dict[str, int]:
     """一次扫描计算今日、昨日和近 7/30 个自然日均值，避免轮询时重复查询。"""
 
-    today_start = calendar_range_start("24H", now)
-    seven_start = calendar_range_start("7D", now)
-    thirty_start = calendar_range_start("30D", now)
-    local_yesterday = now.astimezone().date() - timedelta(days=1)
-    yesterday_start = datetime.combine(local_yesterday, datetime.min.time()).astimezone(timezone.utc)
-    row = connection.execute(
-        """
-        SELECT
-            COALESCE(SUM(CASE WHEN timestamp >= ? THEN total_tokens ELSE 0 END), 0) AS today_tokens,
-            COALESCE(SUM(CASE WHEN timestamp >= ? AND timestamp < ? THEN total_tokens ELSE 0 END), 0) AS yesterday_tokens,
-            COALESCE(SUM(CASE WHEN timestamp >= ? THEN total_tokens ELSE 0 END), 0) AS seven_day_tokens,
-            COALESCE(SUM(total_tokens), 0) AS thirty_day_tokens
-        FROM codex_usage_events
-        WHERE timestamp >= ? AND timestamp <= ? AND id <= ?
-        """,
-        (
-            repository._serialize_time(today_start),
-            repository._serialize_time(yesterday_start),
-            repository._serialize_time(today_start),
-            repository._serialize_time(seven_start),
-            repository._serialize_time(thirty_start),
-            repository._serialize_time(now),
-            watermark,
-        ),
-    ).fetchone()
-    values = dict(row)
-    return {
-        "today_tokens": int(values["today_tokens"]),
-        "yesterday_tokens": int(values["yesterday_tokens"]),
-        "average_7d_tokens": round(int(values["seven_day_tokens"]) / 7),
-        "average_30d_tokens": round(int(values["thirty_day_tokens"]) / 30),
-    }
+    return compute_baseline_comparison(connection, repository, "codex_usage_events", now, watermark)
 
 
 def _activity_heatmap(rows: list[dict[str, Any]]) -> list[dict[str, int]]:
     """把最近 30 个自然日压缩为星期×小时矩阵，空单元也返回以保持图形稳定。"""
 
-    cells: dict[tuple[int, int], dict[str, int]] = {}
-    for row in rows:
-        local_time = datetime.fromisoformat(str(row["timestamp"])).astimezone()
-        cell = cells.setdefault((local_time.weekday(), local_time.hour), {"total_tokens": 0, "events": 0})
-        cell["total_tokens"] += int(row["total_tokens"])
-        cell["events"] += 1
-    return [
-        {"weekday": weekday, "hour": hour, **cells.get((weekday, hour), {"total_tokens": 0, "events": 0})}
-        for weekday in range(7)
-        for hour in range(24)
-    ]
+    return compute_activity_heatmap(rows)
 
 
 def query_codex_analytics(
@@ -209,15 +146,7 @@ def query_codex_analytics(
         )]
         comparisons = _period_comparison(connection, repository, now, watermark)
         baselines = _baseline_comparison(connection, repository, now, watermark)
-        heatmap_rows = [dict(row) for row in connection.execute(
-            """
-            SELECT timestamp, total_tokens
-            FROM codex_usage_events
-            WHERE timestamp >= ? AND timestamp <= ? AND id <= ?
-            ORDER BY timestamp ASC, id ASC
-            """,
-            (repository._serialize_time(calendar_range_start("30D", now)), end_text, watermark),
-        )]
+        heatmap_rows = query_heatmap_rows(connection, repository, "codex_usage_events", now, watermark)
 
     totals = _empty_usage()
     models: dict[str, dict[str, Any]] = {}
