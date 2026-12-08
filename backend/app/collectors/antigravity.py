@@ -24,6 +24,8 @@ _SETTINGS_MODEL_RE = re.compile(
 KNOWN_MODELS: dict[str, str] = {
     "MODEL_PLACEHOLDER_M35": "Claude Sonnet 4.6 (Thinking)",
     "MODEL_PLACEHOLDER_M318": "Gemini 3.8",
+    "MODEL_PLACEHOLDER_M532": "Gemini 4 Neon (High)",
+    "M532": "Gemini 4 Neon (High)",
     "Gemini 3.8 Flash (High)": "Gemini 3.8",
     "Gemini 3.8 Flash": "Gemini 3.8",
     "Gemini 3.8 Pro": "Gemini 3.8 Pro",
@@ -31,6 +33,11 @@ KNOWN_MODELS: dict[str, str] = {
     "flash_lite": "Gemini Flash Lite",
     "pro": "Gemini Pro",
 }
+
+
+def _is_unknown_placeholder(raw: str) -> bool:
+    """判断是否为尚未收录映射的内部占位符（例如 MODEL_PLACEHOLDER_M999）。"""
+    return bool(raw) and raw.startswith("MODEL_PLACEHOLDER_") and raw not in KNOWN_MODELS
 
 
 def _humanize_model(raw: str) -> str:
@@ -170,15 +177,16 @@ class AntigravityCollector(BaseCollector[ProviderSnapshot]):
             else latest.parent.parent.parent.name
         )
 
-        # 优先使用 IDE 当前选中的模型，若无则回退到当前会话记录或历史缓存
-        if state_model:
+        # 优先使用 IDE 当前选中的已知模型；若是尚未收录映射的未知占位符，则优先采用最新会话的明文模型名
+        session_model = self._session_models.get(latest_conv_id)
+        if state_model and not _is_unknown_placeholder(state_model):
+            model_name = _humanize_model(state_model)
+        elif session_model:
+            model_name = session_model
+        elif state_model:
             model_name = _humanize_model(state_model)
         else:
-            model_name = (
-                self._session_models.get(latest_conv_id)
-                or _humanize_model(self._current_model)
-                or "Antigravity"
-            )
+            model_name = _humanize_model(self._current_model) or "Antigravity"
 
         return self._apply_daily_usage(
             ProviderSnapshot(

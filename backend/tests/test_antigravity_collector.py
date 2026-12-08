@@ -15,6 +15,7 @@ from app.db.history import HistoryRepository
 def test_humanize_model() -> None:
     assert _humanize_model("MODEL_PLACEHOLDER_M35") == "Claude Sonnet 4.6 (Thinking)"
     assert _humanize_model("MODEL_PLACEHOLDER_M318") == "Gemini 3.8"
+    assert _humanize_model("MODEL_PLACEHOLDER_M532") == "Gemini 4 Neon (High)"
     assert _humanize_model("Gemini 3.8 Flash (High)") == "Gemini 3.8"
     assert _humanize_model("Gemini 3.8 Flash") == "Gemini 3.8"
     assert _humanize_model("flash") == "Gemini Flash"
@@ -196,5 +197,47 @@ def test_antigravity_collector_handles_missing_home(tmp_path: Path) -> None:
         assert snapshot.provider == "antigravity"
         assert snapshot.online is False
         assert snapshot.status == "offline"
+
+    asyncio.run(run_test())
+
+
+
+def test_antigravity_collector_unknown_placeholder_prefers_session_model(tmp_path: Path) -> None:
+    """当 state 文件出现尚未收录的未知占位符时，优先采用最新会话的明文模型名。"""
+    async def run_test() -> None:
+        brain_dir = tmp_path / "brain"
+        conv_id = "test-conv-unknown-placeholder"
+        logs_dir = brain_dir / conv_id / ".system_generated" / "logs"
+        logs_dir.mkdir(parents=True)
+
+        state_file = tmp_path / "antigravity_state.pbtxt"
+        state_file.write_text("last_selected_agent_model: MODEL_PLACEHOLDER_M999\n", encoding="utf-8")
+
+        now = datetime.now(timezone.utc)
+        transcript_file = logs_dir / "transcript.jsonl"
+        lines = [
+            json.dumps({
+                "step_index": 0,
+                "source": "USER",
+                "type": "USER_INPUT",
+                "created_at": now.isoformat(),
+                "content": "<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from  to Gemini 5 Nova (High).\n</USER_SETTINGS_CHANGE>",
+            }),
+            json.dumps({
+                "step_index": 1,
+                "source": "MODEL",
+                "type": "PLANNER_RESPONSE",
+                "status": "DONE",
+                "created_at": now.isoformat(),
+                "input_tokens": 120,
+                "output_tokens": 80,
+            }),
+        ]
+        transcript_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+        collector = AntigravityCollector(tmp_path)
+        snapshot = await collector.collect()
+
+        assert snapshot.model == "Gemini 5 Nova (High)"
 
     asyncio.run(run_test())
