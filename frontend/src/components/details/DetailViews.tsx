@@ -8,6 +8,7 @@ import { StatusDot } from "../common/StatusDot";
 import { SignalsTable } from "../overview/SignalsTable";
 import { TokenChart } from "../overview/TokenChart";
 import { AntigravityAnalytics } from "./AntigravityAnalytics";
+import { ClaudeCodeAnalytics } from "./ClaudeCodeAnalytics";
 import { CodexAnalytics } from "./CodexAnalytics";
 import { HardwareLiveGrid } from "./HardwareLiveGrid";
 import { OllamaCockpit } from "./OllamaCockpit";
@@ -445,6 +446,122 @@ export function AntigravityDetail({ snapshot, tokenActivity, range, activityLoad
       <AntigravityAnalytics range={range} />
       <div className="detail-content-grid">
         <TokenChart mode="antigravity" activity={tokenActivity} range={range} loading={activityLoading} ollamaSpeed={snapshot.ollama.tokens_per_second} endTimestamp={snapshot.timestamp} startTimestamp={snapshot.range_starts?.[range]} />
+        <SignalsTable signals={signals} />
+      </div>
+    </>
+  );
+}
+
+/** 功能：统一展示 Claude Code 云端与本地模型的 Token 用量、对账核验与模型/项目下钻。 */
+export function ClaudeCodeDetail({ snapshot, tokenActivity, range, activityLoading, onNavigate }: DetailProps) {
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
+  const cc = snapshot.claude_code;
+  const rangeTotal = cc ? getRangeTokenTotal(cc, range) : 0;
+  const rangeUsage = cc
+    ? getRangeUsage(cc, range)
+    : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
+  const rangeLabel = range === "24H" ? t("common.today") : range;
+  const accounting = snapshot.claude_code_accounting?.[range];
+  const balanced = accounting
+    ? accounting.raw_tokens === accounting.accepted_tokens + accounting.duplicate_tokens &&
+      accounting.accepted_tokens === rangeTotal
+    : false;
+  const retainedTokens = accounting ? Math.max(0, rangeTotal - accounting.accepted_tokens) : 0;
+  const cacheRatio = formatPercent(rangeUsage.cached_tokens, rangeUsage.cached_tokens + rangeUsage.input_tokens);
+  const signals = snapshot.recent_signals.filter((signal) => signal.source === "CLAUDE_CODE");
+  const isLocal = Boolean(cc?.detail?.toLowerCase().includes("local") || (cc?.model && cc.model.includes(":")));
+
+  return (
+    <>
+      <DetailHero
+        eyebrow="Claude Code Provider"
+        title={cc?.model || "Claude Code"}
+        detail={
+          isZh
+            ? `只读解析 ~/.claude/projects/**/*.jsonl（同时支持云端 Claude 与本地 Ollama 模型），今日 ${cc?.sessions_today ?? 0} 个活跃会话`
+            : cc?.detail ?? "Read-only ~/.claude/projects JSONL telemetry (cloud + local models)"
+        }
+        online={Boolean(cc?.online)}
+        status={cc?.status || "offline"}
+        onNavigate={onNavigate}
+        badge={
+          cc?.online ? (
+            <span className={`cc-inline-tag is-${isLocal ? "local" : "cloud"}`}>
+              {isLocal ? (isZh ? "本地模型" : "LOCAL MODEL") : isZh ? "云端模型" : "CLOUD MODEL"}
+            </span>
+          ) : null
+        }
+      >
+        <div className="proxy-card">
+          <span className="eyeline">{isZh ? `${rangeLabel} 累计 Token` : `${rangeLabel} Usage`}</span>
+          <strong title={`${rangeTotal.toLocaleString()} Token`}>
+            {formatCompact(rangeTotal)} ({rangeLabel})
+          </strong>
+          <small>{isZh ? "按 message.id 自动去重多块流式记录" : "Deduplicated by message.id across content blocks"}</small>
+        </div>
+      </DetailHero>
+
+      <CollapsibleAccountingStrip
+        title={isZh ? "Claude Code 日对账" : "Claude Code Reconciliation"}
+        balanced={balanced}
+        accounting={accounting}
+        note={isZh ? `与本地 ~/.claude JSONL 逐条去重核验 (${rangeLabel})` : `Verified against local ~/.claude JSONL (${rangeLabel})`}
+        retainedTokens={retainedTokens}
+      />
+
+      <MetricGrid
+        items={[
+          {
+            label: isZh ? `${rangeLabel} 累计 Token` : `${rangeLabel} Total Tokens`,
+            value: formatCompact(rangeTotal),
+            exactValue: rangeTotal,
+            detail: isZh ? "云端 + 本地全量汇总" : "Cloud + local combined",
+          },
+          {
+            label: isZh ? "输入 Token" : "Input Tokens",
+            value: formatCompact(rangeUsage.input_tokens),
+            exactValue: rangeUsage.input_tokens,
+            detail: isZh ? `${rangeLabel} 共 ${rangeUsage.exact_completions} 次回复` : `${rangeUsage.exact_completions} turns`,
+          },
+          {
+            label: isZh ? "输出 Token" : "Output Tokens",
+            value: formatCompact(rangeUsage.output_tokens),
+            exactValue: rangeUsage.output_tokens,
+            detail: isZh ? `${rangeLabel} 共 ${rangeUsage.interactions} 个会话` : `${rangeUsage.interactions} sessions`,
+          },
+          {
+            label: isZh ? "缓存 Token" : "Cached Tokens",
+            value: formatCompact(rangeUsage.cached_tokens),
+            exactValue: rangeUsage.cached_tokens,
+            detail: isZh ? `缓存占比 ${cacheRatio.toFixed(1)}%` : `${cacheRatio.toFixed(1)}% cache ratio`,
+          },
+          {
+            label: isZh ? "推理思考" : "Thinking Tokens",
+            value: formatCompact(rangeUsage.reasoning_tokens),
+            exactValue: rangeUsage.reasoning_tokens,
+            detail: isZh ? "Extended Thinking 输出" : "Thinking output",
+          },
+          {
+            label: isZh ? "昨日 Token" : "Yesterday",
+            value: formatCompact(cc?.previous_day_tokens ?? 0),
+            exactValue: cc?.previous_day_tokens ?? 0,
+            detail: isZh ? "本地自然日" : "Local calendar day",
+          },
+        ]}
+      />
+
+      <ClaudeCodeAnalytics range={range} />
+      <div className="detail-content-grid">
+        <TokenChart
+          mode="claude_code"
+          activity={tokenActivity}
+          range={range}
+          loading={activityLoading}
+          ollamaSpeed={snapshot.ollama.tokens_per_second}
+          endTimestamp={snapshot.timestamp}
+          startTimestamp={snapshot.range_starts?.[range]}
+        />
         <SignalsTable signals={signals} />
       </div>
     </>

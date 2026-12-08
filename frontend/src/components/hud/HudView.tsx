@@ -82,6 +82,7 @@ export function HudView({
   const ol = snapshot.ollama;
   const codex = snapshot.codex;
   const ag = snapshot.antigravity;
+  const cc = snapshot.claude_code;
   const hw = snapshot.hardware;
 
   const isStreaming = ol.inflight_requests > 0 || ol.tokens_per_second > 0;
@@ -179,16 +180,18 @@ export function HudView({
     : "";
   const avgY = avgSpeed > 0 ? padT + (1 - Math.min(1, avgSpeed / curveMax)) * plotH : null;
 
-  // 三端 Token
+  // 四端 Token
   const olTotal = getRangeTokenTotal(ol, range);
   const codexTotal = getRangeTokenTotal(codex, range);
   const agTotal = getRangeTokenTotal(ag, range);
-  const combined = olTotal + codexTotal + agTotal;
+  const ccTotal = cc ? getRangeTokenTotal(cc, range) : 0;
+  const combined = olTotal + codexTotal + agTotal + ccTotal;
   const safeDiv = Math.max(1, combined);
 
   const providers = [
     { key: "ag", name: "Antigravity", model: ag.model || "Gemini", tokens: agTotal, color: "#f59e0b" },
     { key: "codex", name: "Codex", model: codex.model || "Codex", tokens: codexTotal, color: "#a855f7" },
+    { key: "cc", name: "Claude Code", model: cc?.model || "Claude", tokens: ccTotal, color: "#fb7185" },
     { key: "ollama", name: "Ollama", model: ol.model || "Local", tokens: olTotal, color: "#06b6d4" },
   ];
 
@@ -409,16 +412,16 @@ export function HudView({
             </div>
           </article>
 
-          {/* 3. 三端 Token 总览卡 */}
+          {/* 3. 四端 Token 总览卡 */}
           <article className="hud-card hud-tokens-card">
             <div className="hud-card-head">
-              <span>{isZh ? `${range === "24H" ? "今日" : range} 三端 TOKEN` : `${range} TOKEN VOLUME`}</span>
+              <span>{isZh ? `${range === "24H" ? "今日" : range} 四端 TOKEN` : `${range} TOKEN VOLUME`}</span>
               <span className="hud-accent-val">{formatCompact(combined)}</span>
             </div>
 
             <div className="hud-tokens-total">
               <strong>{formatCompact(combined)}</strong>
-              <span>{isZh ? "Ollama + Codex + Antigravity" : "Combined Tokens"}</span>
+              <span>{isZh ? "Ollama + Codex + Antigravity + Claude Code" : "All 4 Engines Combined"}</span>
             </div>
 
             <div className="hud-provider-bars">

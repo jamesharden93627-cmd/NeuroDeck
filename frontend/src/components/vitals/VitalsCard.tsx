@@ -21,6 +21,7 @@ export interface VitalsCardProps {
   sparklineUnit?: string;
   formatSparkline?: (val: number) => string;
   isSelected?: boolean;
+  className?: string;
   onClick?: () => void;
 }
 
@@ -38,11 +39,12 @@ export function VitalsCard({
   sparklineUnit,
   formatSparkline,
   isSelected = false,
+  className = "",
   onClick,
 }: VitalsCardProps) {
   return (
     <div
-      className={`vitals-card ${isSelected ? "is-selected" : ""}`}
+      className={`vitals-card ${isSelected ? "is-selected" : ""}${className ? ` ${className}` : ""}`}
       style={{ "--card-tint": tintColor } as React.CSSProperties}
       role="button"
       tabIndex={0}

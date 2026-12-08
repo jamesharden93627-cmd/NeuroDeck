@@ -4,10 +4,10 @@ import { useCodexAnalytics } from "../../hooks/useCodexAnalytics";
 import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatDuration, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
-import { AntigravityIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
+import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
 
 interface VitalsInspectorProps {
-  selectedKey: "antigravity" | "codex" | "ollama" | "gpu" | "host" | "volume" | string;
+  selectedKey: "antigravity" | "codex" | "ollama" | "claude_code" | "gpu" | "host" | "volume" | string;
   snapshot: OverviewSnapshot;
   range: TimeRange;
   history: TrendPoint[];
@@ -206,6 +206,72 @@ export function VitalsInspector({
     ];
 
     waveformValues = history.map((p) => p.codex_tokens ?? 0);
+  } else if (selectedKey === "claude_code") {
+    tintColor = "var(--v-coral)";
+    targetView = "claude_code";
+    const cc = snapshot.claude_code;
+    const total = cc ? getRangeTokenTotal(cc, range) : 0;
+    const usage = cc
+      ? getRangeUsage(cc, range)
+      : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
+    const isLocal = Boolean(cc?.detail?.toLowerCase().includes("local") || (cc?.model && cc.model.includes(":")));
+
+    title = "Claude Code";
+    subtitle = `${cc?.model || "Claude Code"} · ${isLocal ? (isZh ? "本地模型" : "Local Model") : isZh ? "云端模型" : "Cloud Model"}`;
+    icon = <ClaudeIcon style={{ color: "#fb7185" }} />;
+    targetAction = isZh ? "进入 Claude Code 详情" : "View Claude Code Details";
+    sessionHeadTitle = isZh ? "Claude Code 活动" : "Claude Code Activity";
+
+    stats = [
+      {
+        label: isZh ? `${range} 累计 Token` : `${range} Total Tokens`,
+        value: formatCompact(total),
+        sub: isZh ? "云端与本地统一账本" : "Cloud + local ledger",
+      },
+      {
+        label: isZh ? "输入 Token" : "Input Tokens",
+        value: formatCompact(usage.input_tokens),
+        sub: isZh ? "Prompt 提示词" : "Prompt tokens",
+      },
+      {
+        label: isZh ? "输出 Token" : "Output Tokens",
+        value: formatCompact(usage.output_tokens),
+        sub: isZh ? "代码与回复生成" : "Generated output",
+      },
+      {
+        label: isZh ? "缓存 Token" : "Cached Tokens",
+        value: formatCompact(usage.cached_tokens),
+        sub: isZh ? `会话数: ${usage.interactions}` : `${usage.interactions} sessions`,
+      },
+    ];
+
+    const sum = usage.input_tokens + usage.output_tokens + usage.cached_tokens || 1;
+    breakdownTotalStr = `${formatCompact(total)} Tokens`;
+    slices = [
+      {
+        label: isZh ? "输入 Token" : "Input Tokens",
+        amount: usage.input_tokens,
+        formattedAmount: usage.input_tokens.toLocaleString(),
+        percent: Math.round((usage.input_tokens / sum) * 100),
+        color: "#3b82f6",
+      },
+      {
+        label: isZh ? "输出 Token" : "Output Tokens",
+        amount: usage.output_tokens,
+        formattedAmount: usage.output_tokens.toLocaleString(),
+        percent: Math.round((usage.output_tokens / sum) * 100),
+        color: "#fb7185",
+      },
+      {
+        label: isZh ? "缓存 Token" : "Cached Tokens",
+        amount: usage.cached_tokens,
+        formattedAmount: usage.cached_tokens.toLocaleString(),
+        percent: Math.round((usage.cached_tokens / sum) * 100),
+        color: "#a855f7",
+      },
+    ];
+
+    waveformValues = history.map((p) => p.claude_code_tokens ?? 0);
   } else if (selectedKey === "ollama") {
     tintColor = "var(--v-cyan)";
     targetView = "ollama";
@@ -434,28 +500,25 @@ export function VitalsInspector({
     const olTotal = getRangeTokenTotal(snapshot.ollama, range);
     const codexTotal = getRangeTokenTotal(snapshot.codex, range);
     const agTotal = getRangeTokenTotal(snapshot.antigravity, range);
-    const combTotal = olTotal + codexTotal + agTotal;
+    const ccTotal = snapshot.claude_code ? getRangeTokenTotal(snapshot.claude_code, range) : 0;
+    const combTotal = olTotal + codexTotal + agTotal + ccTotal;
 
     title = isZh ? "统一 Token 产出账本" : "Unified Token Output Ledger";
-    subtitle = isZh ? "三端模型跨源聚合统计" : "Multi-provider telemetry aggregation";
+    subtitle = isZh ? "四端模型跨源聚合统计" : "Multi-provider telemetry aggregation";
     icon = (
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#3b82f6" strokeWidth="2">
         <path d="M18 20V10M12 20V4M6 20v-6" />
       </svg>
     );
     targetAction = isZh ? "查看全量请求" : "View Requests";
-    sessionHeadTitle = isZh ? "三端贡献流水分布" : "Provider Contribution Stream";
+    sessionHeadTitle = isZh ? "四端贡献流水分布" : "Provider Contribution Stream";
 
     const olPct = combTotal > 0 ? Math.round((olTotal / combTotal) * 100) : 0;
     const codexPct = combTotal > 0 ? Math.round((codexTotal / combTotal) * 100) : 0;
     const agPct = combTotal > 0 ? Math.round((agTotal / combTotal) * 100) : 0;
+    const ccPct = combTotal > 0 ? Math.round((ccTotal / combTotal) * 100) : 0;
 
     stats = [
-      {
-        label: isZh ? `${range} 三端产出总量` : `${range} Combined Tokens`,
-        value: formatCompact(combTotal),
-        sub: isZh ? "Ollama + Codex + Antigravity" : "All three engines",
-      },
       {
         label: "Antigravity",
         value: formatCompact(agTotal),
@@ -467,13 +530,18 @@ export function VitalsInspector({
         sub: `${codexPct}% ${isZh ? "全局占比" : "share"}`,
       },
       {
+        label: "Claude Code",
+        value: formatCompact(ccTotal),
+        sub: `${ccPct}% ${isZh ? "全局占比" : "share"}`,
+      },
+      {
         label: "Ollama",
         value: formatCompact(olTotal),
         sub: `${olPct}% ${isZh ? "全局占比" : "share"}`,
       },
     ];
 
-    breakdownTitle = isZh ? "三端模型份额构成" : "Provider Token Share";
+    breakdownTitle = isZh ? "四端模型份额构成" : "Provider Token Share";
     breakdownTotalStr = `${formatCompact(combTotal)} Tokens`;
     slices = [
       {
@@ -491,6 +559,13 @@ export function VitalsInspector({
         color: "#a855f7",
       },
       {
+        label: "Claude Code",
+        amount: ccTotal,
+        formattedAmount: ccTotal.toLocaleString(),
+        percent: ccPct,
+        color: "#fb7185",
+      },
+      {
         label: "Ollama",
         amount: olTotal,
         formattedAmount: olTotal.toLocaleString(),
@@ -500,7 +575,7 @@ export function VitalsInspector({
     ];
 
     waveformValues = history.map(
-      (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0)
+      (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0)
     );
   }
 

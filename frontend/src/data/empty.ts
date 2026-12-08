@@ -13,6 +13,7 @@ export const emptySnapshot: OverviewSnapshot = {
   timestamp: new Date().toISOString(), mode: "waiting",
   ollama: { ...emptyProvider, provider: "ollama" }, codex: { ...emptyProvider, provider: "codex" },
   antigravity: { ...emptyProvider, provider: "antigravity" },
+  claude_code: { ...emptyProvider, provider: "claude_code" },
   hardware: { cpu_name: "", cpu_cores_physical: 0, cpu_cores_logical: 0, cpu_usage: 0, cpu_frequency_mhz: 0, ram_used_gb: 0, ram_total_gb: 0,
     gpu_available: false, gpu_name: "", gpu_usage: 0, vram_used_gb: 0, vram_total_gb: 0,
     gpu_temperature_c: null, gpu_power_w: null, gpu_fan_percent: null, uptime_seconds: 0 },

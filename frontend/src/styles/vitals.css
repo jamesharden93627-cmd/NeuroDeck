@@ -25,6 +25,7 @@
   --v-cyan: #06b6d4;      /* Ollama */
   --v-purple: #a855f7;    /* Codex */
   --v-amber: #f59e0b;     /* Antigravity */
+  --v-coral: #fb7185;     /* Claude Code */
   --v-pink: #ec4899;      /* GPU */
   --v-green: #22c55e;     /* Host Memory / Health */
   --v-blue: #3b82f6;      /* Global Token Volume */
@@ -3853,5 +3854,318 @@ html, body {
 @media (max-width: 640px) {
   .hud-hw-row {
     grid-template-columns: 1fr;
+  }
+}
+
+
+/* ==========================================================================
+   Claude Code Accents, Full-Width Card Span & Operations Slide-Out Drawer
+   ========================================================================== */
+.vitals-card.is-span-2 {
+  grid-column: span 2;
+}
+
+.chart-legend .legend-line.is-claude {
+  background: var(--v-coral);
+}
+
+.chart-line.claude-line {
+  stroke: var(--v-coral);
+}
+
+.cc-runtime-split {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid var(--v-border);
+}
+
+.cc-runtime-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+}
+
+.cc-rt-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cc-rt-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.cc-rt-pill.is-cloud i {
+  background: var(--v-coral);
+}
+
+.cc-rt-pill.is-local i {
+  background: var(--v-cyan);
+}
+
+.cc-rt-pill strong {
+  font-family: var(--v-font-mono);
+  color: var(--v-ink);
+}
+
+.cc-runtime-track {
+  display: flex;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cc-runtime-seg.is-cloud {
+  background: var(--v-coral);
+}
+
+.cc-runtime-seg.is-local {
+  background: var(--v-cyan);
+}
+
+.cc-inline-tag {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-style: normal;
+  font-family: var(--v-font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+
+.cc-inline-tag.is-cloud {
+  background: rgba(251, 113, 133, 0.14);
+  border: 1px solid rgba(251, 113, 133, 0.35);
+  color: #fda4af;
+}
+
+.cc-inline-tag.is-local {
+  background: rgba(6, 182, 212, 0.14);
+  border: 1px solid rgba(6, 182, 212, 0.35);
+  color: #22d3ee;
+}
+
+/* Operations Modernized Clickable Rows & Right Slide-Out Request Drawer */
+.ops-clickable-row {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.ops-clickable-row:hover td {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.ops-clickable-row.is-selected td {
+  background: rgba(6, 182, 212, 0.09);
+}
+
+.ops-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(0, 0, 0, 0.52);
+  backdrop-filter: blur(4px);
+  display: flex;
+  justify-content: flex-end;
+  animation: fadeInBackdrop 0.16s ease;
+}
+
+@keyframes fadeInBackdrop {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.ops-drawer {
+  width: min(460px, 94vw);
+  height: 100vh;
+  background: #16171b;
+  border-left: 1px solid var(--v-border-hover);
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.55);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  overflow-y: auto;
+  animation: slideInDrawer 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes slideInDrawer {
+  from { transform: translateX(28px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+.ops-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--v-border);
+}
+
+.ops-drawer-title {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ops-drawer-title h3 {
+  margin: 0;
+  font-family: var(--v-font-mono);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--v-ink);
+  word-break: break-all;
+}
+
+.ops-drawer-title time {
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  color: var(--v-ink-3);
+}
+
+.ops-drawer-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--v-ink-2);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ops-drawer-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--v-ink);
+}
+
+.ops-drawer-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ops-drawer-kpis > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+}
+
+.ops-drawer-kpis span {
+  font-size: 10.5px;
+  color: var(--v-ink-3);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ops-drawer-kpis strong {
+  font-family: var(--v-font-mono);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--v-ink);
+}
+
+.ops-drawer-kpis strong.is-cyan {
+  color: #22d3ee;
+}
+
+.ops-drawer-meta {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  overflow: hidden;
+}
+
+.ops-drawer-meta > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.ops-drawer-meta > div:last-child {
+  border-bottom: 0;
+}
+
+.ops-drawer-meta dt {
+  font-size: 11px;
+  color: var(--v-ink-3);
+  flex-shrink: 0;
+}
+
+.ops-drawer-meta dd {
+  margin: 0;
+  font-family: var(--v-font-mono);
+  font-size: 11.5px;
+  color: var(--v-ink);
+  text-align: right;
+  word-break: break-all;
+}
+
+.ops-drawer-copy-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ops-drawer-snippet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--v-border);
+}
+
+.ops-drawer-snippet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--v-ink-2);
+}
+
+.ops-drawer-snippet code {
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  color: #93c5fd;
+  word-break: break-all;
+  line-height: 1.5;
+}
+
+@media (max-width: 640px) {
+  .vitals-card.is-span-2 {
+    grid-column: span 1;
   }
 }

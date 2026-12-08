@@ -46,6 +46,9 @@ function classifySignal(signal: SignalEvent): {
   if (text.includes("cpu") || text.includes("ram") || text.includes("utilization") || text.includes("thermal")) {
     return { tag: "Host", pillClass: "is-cpu", category: "hardware", targetCardKey: "host" };
   }
+  if (text.includes("claude")) {
+    return { tag: "Claude Code", pillClass: "is-token", category: "token", targetCardKey: "claude_code" };
+  }
   if (text.includes("antigravity")) {
     return { tag: "Antigravity", pillClass: "is-token", category: "token", targetCardKey: "antigravity" };
   }
@@ -105,6 +108,8 @@ export function WorthALook({ signals, onShowAll, onSelectCard }: WorthALookProps
       ? detail
           .replace(/\btokens?\b/gi, "Token")
           .replace(/\bsources active\b/gi, "个数据源活跃")
+          .replace(/\bLocal telemetry active\b/gi, "本地遥测已就绪")
+          .replace(/\bNo model loaded\b/gi, "当前无模型驻留")
       : detail;
 
   // 分类统计数量

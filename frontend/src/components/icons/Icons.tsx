@@ -70,3 +70,13 @@ export function AntigravityIcon(props: IconProps) {
     </svg>
   );
 }
+
+/** 功能：Claude Code 导航图标，终端提示符与星芒结合。 */
+export function ClaudeIcon(props: IconProps) {
+  return (
+    <svg {...common} {...props}>
+      <rect x="3" y="4" width="18" height="16" rx="2.5" />
+      <path d="m8 9.5 3 2.5-3 2.5M13 14.5h3.5" />
+    </svg>
+  );
+}

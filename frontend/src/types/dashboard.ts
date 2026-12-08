@@ -48,6 +48,7 @@ export interface TrendPoint {
   ollama_tokens: number;
   codex_tokens: number;
   antigravity_tokens: number;
+  claude_code_tokens?: number;
   ollama_tokens_per_second: number;
   cpu_usage: number;
   gpu_usage: number;
@@ -61,6 +62,7 @@ export interface TokenVolumeBucket {
   ollama_tokens: number;
   codex_tokens: number;
   antigravity_tokens: number;
+  claude_code_tokens?: number;
 }
 
 export interface TokenActivityPoint {
@@ -68,6 +70,7 @@ export interface TokenActivityPoint {
   ollama_tokens: number;
   codex_tokens: number;
   antigravity_tokens: number;
+  claude_code_tokens?: number;
 }
 
 export interface SignalEvent {
@@ -85,8 +88,10 @@ export interface OverviewSnapshot {
   ollama: ProviderSnapshot;
   codex: ProviderSnapshot;
   antigravity: ProviderSnapshot;
+  claude_code?: ProviderSnapshot;
   codex_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   antigravity_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
+  claude_code_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   hardware: HardwareSnapshot;
   history: TrendPoint[];
   recent_signals: SignalEvent[];
@@ -100,8 +105,10 @@ export interface RealtimeUpdate {
   ollama: ProviderSnapshot;
   codex: ProviderSnapshot;
   antigravity: ProviderSnapshot;
+  claude_code?: ProviderSnapshot;
   codex_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   antigravity_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
+  claude_code_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   hardware: HardwareSnapshot;
   history_point: TrendPoint | null;
   history: [];
@@ -120,7 +127,7 @@ export interface UsageBreakdown {
   exact_completions: number;
 }
 export type TimeRange = "24H" | "7D" | "30D";
-export type DashboardView = "overview" | "ollama" | "codex" | "antigravity" | "hardware" | "operations";
+export type DashboardView = "overview" | "ollama" | "codex" | "antigravity" | "claude_code" | "hardware" | "operations";
 
 export interface OllamaRequestRecord {
   timestamp: string;

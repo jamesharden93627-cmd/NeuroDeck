@@ -4,6 +4,7 @@ import type { ConnectionState, DashboardView, TimeRange } from "../../types/dash
 import {
   AnalyticsIcon,
   AntigravityIcon,
+  ClaudeIcon,
   CodeIcon,
   HardwareIcon,
   ModelIcon,
@@ -58,6 +59,7 @@ export function VitalsHeader({
     { id: "ollama", label: "Ollama", icon: <ModelIcon /> },
     { id: "codex", label: "Codex", icon: <CodeIcon /> },
     { id: "antigravity", label: "Antigravity", icon: <AntigravityIcon /> },
+    { id: "claude_code", label: "Claude Code", icon: <ClaudeIcon /> },
     { id: "hardware", label: t("nav.hardware"), icon: <HardwareIcon /> },
   ];
 

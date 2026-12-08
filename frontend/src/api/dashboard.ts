@@ -11,6 +11,26 @@ import type {
 } from "../types/dashboard";
 import type { CodexAnalyticsResponse } from "../types/codexAnalytics";
 
+export interface ClaudeCodeRuntimeBucket {
+  total_tokens: number;
+  input_tokens: number;
+  output_tokens: number;
+  cached_tokens: number;
+  reasoning_tokens: number;
+  completions: number;
+  sessions: number;
+  share_percent: number;
+}
+
+export interface ClaudeCodeAnalyticsResponse extends CodexAnalyticsResponse {
+  runtime_split?: {
+    cloud: ClaudeCodeRuntimeBucket;
+    local: ClaudeCodeRuntimeBucket;
+  };
+  models: Array<CodexAnalyticsResponse["models"][number] & { runtime_kind?: "cloud" | "local" }>;
+  sessions: Array<CodexAnalyticsResponse["sessions"][number] & { runtime_kind?: "cloud" | "local" }>;
+}
+
 /** 功能：给响应头和 JSON 正文设置统一超时，避免一次挂起请求永久阻止后续轮询。 */
 export async function fetchJson<T>(url: string, signal?: AbortSignal, timeoutMs = 10_000): Promise<T> {
   const timeout = AbortSignal.timeout(timeoutMs);
@@ -61,6 +81,14 @@ export async function fetchAntigravityAnalytics(
   signal?: AbortSignal,
 ): Promise<CodexAnalyticsResponse> {
   return fetchJson(`/api/analytics/antigravity?range=${encodeURIComponent(range)}`, signal);
+}
+
+/** 功能：获取 Claude Code 匿名账本的模型（云端/本地）、工作区和会话分析。 */
+export async function fetchClaudeCodeAnalytics(
+  range: TimeRange,
+  signal?: AbortSignal,
+): Promise<ClaudeCodeAnalyticsResponse> {
+  return fetchJson(`/api/analytics/claude-code?range=${encodeURIComponent(range)}`, signal);
 }
 
 /** 功能：获取最近的 Ollama 代理请求流水。 */

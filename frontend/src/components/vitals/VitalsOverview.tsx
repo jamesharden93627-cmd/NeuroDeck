@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
-import { AntigravityIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
+import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
 import { HostGaugesCard } from "./HostGaugesCard";
 import { VitalsCard } from "./VitalsCard";
 import { VitalsInspector } from "./VitalsInspector";
@@ -33,30 +33,35 @@ export function VitalsOverview({
   const ol = snapshot.ollama;
   const codex = snapshot.codex;
   const ag = snapshot.antigravity;
+  const cc = snapshot.claude_code;
   const hw = snapshot.hardware;
 
   const olTotal = getRangeTokenTotal(ol, range);
   const codexTotal = getRangeTokenTotal(codex, range);
   const agTotal = getRangeTokenTotal(ag, range);
-  const combTotal = olTotal + codexTotal + agTotal;
+  const ccTotal = cc ? getRangeTokenTotal(cc, range) : 0;
+  const combTotal = olTotal + codexTotal + agTotal + ccTotal;
 
   const olUsage = getRangeUsage(ol, range);
   const codexUsage = getRangeUsage(codex, range);
   const agUsage = getRangeUsage(ag, range);
+  const ccUsage = cc ? getRangeUsage(cc, range) : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
 
   // 提取各指标的历史波形数据（保持与主指标一致的量纲）
   const ollamaSpark = history.map((p) => p.ollama_tokens ?? 0);
   const codexSpark = history.map((p) => p.codex_tokens ?? 0);
   const agSpark = history.map((p) => p.antigravity_tokens ?? 0);
+  const ccSpark = history.map((p) => p.claude_code_tokens ?? 0);
   const vramSpark = history.map((p) => p.vram_usage ?? 0);
   const volumeSpark = history.map(
-    (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0)
+    (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0)
   );
   const vramPct = formatPercent(hw.vram_used_gb, hw.vram_total_gb);
   const freeVramGb = Math.max(0, hw.vram_total_gb - hw.vram_used_gb);
 
   const isOllamaStreaming = ol.tokens_per_second > 0 || ol.inflight_requests > 0;
-  const isInferenceActive = isOllamaStreaming || (ag.online && ag.status === "active");
+  const isInferenceActive = isOllamaStreaming || (ag.online && ag.status === "active") || Boolean(cc?.online && cc.status === "active");
+  const ccIsLocal = Boolean(cc?.detail?.toLowerCase().includes("local") || (cc?.model && cc.model.includes(":")));
 
   const ollamaDelta = isOllamaStreaming
     ? {
@@ -156,7 +161,44 @@ export function VitalsOverview({
             onClick={() => setSelectedCard("antigravity")}
           />
 
-          {/* 4. 显存与模型驻留卡片（与第 5 卡 CPU·GPU·RAM 负载表盘去重，专注显存与模型驻留） */}
+          {/* 4. Claude Code 卡片（云端 + 本地模型统一监控） */}
+          <VitalsCard
+            cardKey="claude_code"
+            title="CLAUDE CODE"
+            icon={<ClaudeIcon />}
+            subtitle={cc?.model || (isZh ? "Claude Code 终端" : "Claude Code CLI")}
+            figureValue={formatCompact(ccTotal)}
+            figureUnit="Tokens"
+            statusState={cc?.online ? (cc.status === "active" ? "active" : "idle") : "offline"}
+            delta={
+              cc?.online
+                ? ccUsage.interactions > 0
+                  ? {
+                      text: ccIsLocal
+                        ? isZh
+                          ? "本地模型"
+                          : "LOCAL"
+                        : isZh
+                          ? "云端模型"
+                          : "CLOUD",
+                      positive: true,
+                    }
+                  : { text: isZh ? "待命" : "STANDBY" }
+                : { text: isZh ? "离线" : "OFFLINE" }
+            }
+            sparklineUnit="Tokens"
+            stats={[
+              { label: isZh ? "输入" : "Input", value: formatCompact(ccUsage.input_tokens) },
+              { label: isZh ? "输出" : "Output", value: formatCompact(ccUsage.output_tokens) },
+              { label: isZh ? "缓存" : "Cached", value: formatCompact(ccUsage.cached_tokens) },
+            ]}
+            sparklineValues={ccSpark}
+            tintColor="var(--v-coral)"
+            isSelected={selectedCard === "claude_code"}
+            onClick={() => setSelectedCard("claude_code")}
+          />
+
+          {/* 5. 显存与模型驻留卡片（与第 6 卡 CPU·GPU·RAM 负载表盘去重，专注显存与模型驻留） */}
           <VitalsCard
             cardKey="gpu"
             title={isZh ? "显存与驻留" : "VRAM & MODEL"}
@@ -205,24 +247,25 @@ export function VitalsOverview({
             onClick={() => setSelectedCard("host")}
           />
 
-          {/* 6. Total Token Volume 卡片 */}
+          {/* 7. Total Token Volume 全宽汇总卡片（跨 2 列，无孤立空位） */}
           <VitalsCard
             cardKey="volume"
-            title="TOKEN VOLUME"
+            className="is-span-2"
+            title={isZh ? "全端 Token 汇总" : "TOKEN VOLUME"}
             icon={
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M18 20V10M12 20V4M6 20v-6" />
               </svg>
             }
-            subtitle={isZh ? "三端统一产出总量" : "All Providers Combined"}
+            subtitle={isZh ? "Ollama · Codex · Antigravity · Claude Code 四端统一汇总" : "All 4 Providers Combined"}
             figureValue={formatCompact(combTotal)}
             figureUnit="Tokens"
             statusState="active"
-            delta={{ text: "3 SOURCES", positive: true }}
+            delta={{ text: isZh ? "4 数据源" : "4 SOURCES", positive: true }}
             sparklineUnit="Tokens"
             stats={[
-              { label: "Antigravity", value: formatCompact(agTotal) },
-              { label: "Codex", value: formatCompact(codexTotal) },
+              { label: "AG / Codex", value: `${formatCompact(agTotal)} / ${formatCompact(codexTotal)}` },
+              { label: "Claude Code", value: formatCompact(ccTotal) },
               { label: "Ollama", value: formatCompact(olTotal) },
             ]}
             sparklineValues={volumeSpark}
