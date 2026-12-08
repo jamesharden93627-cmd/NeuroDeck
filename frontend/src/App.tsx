@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { AntigravityDetail, CodexDetail, HardwareDetail, OllamaDetail } from "./components/details/DetailViews";
+import { HudView } from "./components/hud/HudView";
 import { OperationsView } from "./components/operations/OperationsView";
 import { VitalsHeader } from "./components/vitals/VitalsHeader";
 import { VitalsOverview } from "./components/vitals/VitalsOverview";
@@ -12,6 +13,7 @@ export function App() {
   const { t } = useTranslation();
   const [range, setRange] = useState<TimeRange>("24H");
   const [view, setView] = useState<DashboardView>("overview");
+  const [hudMode, setHudMode] = useState(false);
   const {
     snapshot,
     connection,
@@ -25,6 +27,21 @@ export function App() {
 
   const detailProps = { snapshot, history, tokenActivity, range, historyLoading, activityLoading, onNavigate: setView };
 
+  if (hudMode) {
+    return (
+      <div className="vitals-app is-hud">
+        <HudView
+          snapshot={snapshot}
+          history={history}
+          range={range}
+          connection={connection}
+          onRangeChange={setRange}
+          onExit={() => setHudMode(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="vitals-app">
       <VitalsHeader
@@ -33,6 +50,7 @@ export function App() {
         range={range}
         onNavigate={setView}
         onRangeChange={setRange}
+        onEnterHud={() => setHudMode(true)}
       />
 
       <main className="vitals-main">

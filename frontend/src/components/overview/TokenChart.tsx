@@ -1,9 +1,10 @@
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import type { TimeRange, TokenActivityPoint } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
 import { rangeStart } from "../../utils/timeRanges";
+import { activityToTokenVolume, niceTokenCeiling } from "../../utils/tokenVolume";
 import { formatAccountingBoundary, recordedTokenTotals } from "../../utils/usagePresentation";
 
 interface TokenChartProps {
@@ -35,6 +36,12 @@ function buildAxisLabels(range: TimeRange, startTime: number, endTime: number, n
   });
 }
 
+function formatBucketLabel(timestamp: string, range: TimeRange): string {
+  const dt = new Date(timestamp);
+  if (Number.isNaN(dt.getTime())) return timestamp;
+  return range === "24H" ? timeFormatter.format(dt) : dateFormatter.format(dt);
+}
+
 interface ChartLineProps {
   points: string;
   className: string;
@@ -45,8 +52,8 @@ function ChartLine({ points, className }: ChartLineProps) {
 }
 
 /**
- * 功能：Overview 使用双序列独立归一化；供应商明细使用单序列真实 token 刻度。
- * 明细轴允许从非零值起步，以免累计总量很大时把近期变化压成一条直线。
+ * 功能：支持「分时段柱状增量」与「范围累计曲线」双视图切换，并提供悬停标尺与精确 Tooltip。
+ * 两种视图共享同一份事件账本水位，不会出现跨接口瞬时差额。
  */
 export function TokenChart({
   activity,
@@ -57,13 +64,17 @@ export function TokenChart({
   startTimestamp,
   mode = "overview",
 }: TokenChartProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
+  const [chartType, setChartType] = useState<"bar" | "line">("bar");
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+
   const chart = useMemo(() => {
     const width = 900;
     const height = 250;
     const paddingY = 12;
     const parsedEndTime = new Date(endTimestamp).getTime();
-    // 一致性：账本请求可能比最近 WebSocket 帧更新，不能把已经入账的末点裁掉。
     const activityEnd = new Date(activity.at(-1)?.timestamp ?? "").getTime();
     const endTime = Math.max(Number.isFinite(parsedEndTime) ? parsedEndTime : 0, Number.isFinite(activityEnd) ? activityEnd : 0);
     const startTime = rangeStart(range, endTime, startTimestamp);
@@ -73,7 +84,6 @@ export function TokenChart({
       return Number.isFinite(timestamp) && timestamp >= startTime && timestamp <= endTime;
     });
 
-    // 可视化：Overview 曲线数量级差异很大，各自缩放后才能同时观察趋势。
     const toNormalizedSeries = (select: (point: TokenActivityPoint) => number) => {
       const values = safe.map(select);
       const min = values.length ? Math.min(...values) : 0;
@@ -84,15 +94,14 @@ export function TokenChart({
         const x = Math.min(width, Math.max(0, ((timestamp - startTime) / rangeMs) * width));
         const ratio = span > 0 ? (select(point) - min) / span : 0.5;
         const y = height - paddingY - ratio * (height - paddingY * 2);
-        return { x, y };
+        return { x, y, value: select(point), timestamp: point.timestamp };
       });
-      const points = coordinates
-        .map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`)
-        .join(" ");
+      const points = coordinates.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
       const first = coordinates[0];
       const last = coordinates.at(-1);
       return {
         points,
+        coordinates,
         area: first && last ? `${first.x.toFixed(2)},${height} ${points} ${last.x.toFixed(2)},${height}` : "",
       };
     };
@@ -102,41 +111,73 @@ export function TokenChart({
       : mode === "codex"
         ? (point: TokenActivityPoint) => point.codex_tokens
         : (point: TokenActivityPoint) => point.antigravity_tokens ?? 0;
+
     const detailValues = mode === "overview" ? [] : safe.map(detailSelect);
     const detailMin = detailValues.length ? Math.min(...detailValues) : 0;
     const detailMax = detailValues.length ? Math.max(...detailValues) : 0;
     const detailSpan = detailMax - detailMin;
-    const detailPadding = detailSpan > 0
-      ? detailSpan * 0.08
-      : Math.max(detailMax * 0.04, 1);
+    const detailPadding = detailSpan > 0 ? detailSpan * 0.08 : Math.max(detailMax * 0.04, 1);
     const detailDomainMin = Math.max(0, detailMin - detailPadding);
     const detailDomainMax = Math.max(detailDomainMin + 1, detailMax + detailPadding);
     const detailDomainSpan = detailDomainMax - detailDomainMin;
 
-    // 明细曲线共享同一条真实 token 数值轴，不再带入另一个供应商的数据。
     const detailCoordinates = mode === "overview" ? [] : safe.map((point) => {
       const timestamp = new Date(point.timestamp).getTime();
       const x = Math.min(width, Math.max(0, ((timestamp - startTime) / rangeMs) * width));
       const ratio = (detailSelect(point) - detailDomainMin) / detailDomainSpan;
       const y = height - paddingY - ratio * (height - paddingY * 2);
-      return { x, y };
+      return { x, y, value: detailSelect(point), timestamp: point.timestamp };
     });
-    const detailPoints = detailCoordinates
-      .map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`)
-      .join(" ");
+    const detailPoints = detailCoordinates.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
     const detailFirst = detailCoordinates[0];
     const detailLast = detailCoordinates.at(-1);
     const detailArea = detailFirst && detailLast
       ? `${detailFirst.x.toFixed(2)},${height} ${detailPoints} ${detailLast.x.toFixed(2)},${height}`
       : "";
+
+    // 分时段增量桶（由同一份累计账本反算）
+    const buckets = activityToTokenVolume(safe, range);
+    const bucketValues = buckets.map((b) =>
+      mode === "ollama"
+        ? b.ollama_tokens
+        : mode === "codex"
+          ? b.codex_tokens
+          : mode === "antigravity"
+            ? (b.antigravity_tokens ?? 0)
+            : b.ollama_tokens + b.codex_tokens + (b.antigravity_tokens ?? 0),
+    );
+    const barCeiling = niceTokenCeiling(Math.max(0, ...bucketValues));
+    const barSlotW = buckets.length > 0 ? width / buckets.length : width;
+    const barWidth = Math.max(6, Math.min(36, barSlotW * 0.62));
+    const bars = buckets.map((bucket, idx) => {
+      const val = bucketValues[idx] ?? 0;
+      const cx = (idx + 0.5) * barSlotW;
+      const x = cx - barWidth / 2;
+      const h = (val / barCeiling) * (height - paddingY * 2);
+      const y = height - paddingY - h;
+      return {
+        idx,
+        x,
+        cx,
+        y,
+        width: barWidth,
+        height: Math.max(val > 0 ? 3 : 0, h),
+        value: val,
+        bucket,
+        label: formatBucketLabel(bucket.timestamp, range),
+      };
+    });
+
     return {
+      safe,
       ollama: toNormalizedSeries((point) => point.ollama_tokens),
       codex: toNormalizedSeries((point) => point.codex_tokens),
       antigravity: toNormalizedSeries((point) => point.antigravity_tokens ?? 0),
-      detail: { points: detailPoints, area: detailArea },
-      detailAxis: Array.from({ length: 4 }, (_, index) => (
-        detailDomainMax - (index / 3) * detailDomainSpan
-      )),
+      detail: { points: detailPoints, area: detailArea, coordinates: detailCoordinates },
+      detailAxis: Array.from({ length: 4 }, (_, index) => detailDomainMax - (index / 3) * detailDomainSpan),
+      bars,
+      barCeiling,
+      barAxis: Array.from({ length: 4 }, (_, index) => barCeiling * (1 - index / 3)),
       endTime,
       startTime,
       pointCount: safe.length,
@@ -144,6 +185,7 @@ export function TokenChart({
       recordedAt: safe.at(-1)?.timestamp,
     };
   }, [activity, endTimestamp, mode, range, startTimestamp]);
+
   const nowLabel = t("common.now");
   const axisLabels = useMemo(
     () => buildAxisLabels(range, chart.startTime, chart.endTime, nowLabel),
@@ -168,9 +210,17 @@ export function TokenChart({
   const heading = isOverview
     ? t("chart.tokenActivity")
     : t("chart.providerActivity", { provider: providerLabel });
-  const yAxisLabels = isOverview
-    ? ["100%", "66%", "33%", "0%"]
-    : chart.detailAxis.map(formatCompact);
+
+  const hasBars = chart.bars.length > 0;
+  const effectiveType: "bar" | "line" = chartType === "bar" && hasBars ? "bar" : "line";
+
+  const yAxisLabels =
+    effectiveType === "bar"
+      ? chart.barAxis.map(formatCompact)
+      : isOverview
+        ? ["100%", "66%", "33%", "0%"]
+        : chart.detailAxis.map(formatCompact);
+
   const summary = isOverview
     ? [
         [t("chart.totalTokens"), displayTotal(total)],
@@ -199,8 +249,50 @@ export function TokenChart({
             [t("chart.dataPoints"), String(chart.pointCount)],
             [t("chart.axis"), t("chart.tokenCount")],
           ];
-  const gradientColor = mode === "codex" ? "#8b7cf6" : mode === "antigravity" ? "#f59e0b" : "#38d9e6";
+
+  const gradientColor = mode === "codex" ? "#a855f7" : mode === "antigravity" ? "#f59e0b" : "#06b6d4";
   const gradientId = `token-area-${mode}`;
+
+  const handleSvgMove = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (!svgRef.current) return;
+    const rect = svgRef.current.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const svgX = relX * 900;
+
+    if (effectiveType === "bar" && chart.bars.length > 0) {
+      const idx = Math.min(chart.bars.length - 1, Math.max(0, Math.floor(relX * chart.bars.length)));
+      setHoverIdx(idx);
+      return;
+    }
+
+    const coords = isOverview ? chart.ollama.coordinates : chart.detail.coordinates;
+    if (coords.length === 0) {
+      setHoverIdx(null);
+      return;
+    }
+    let bestIdx = 0;
+    let bestDist = Infinity;
+    coords.forEach((pt, idx) => {
+      const d = Math.abs(pt.x - svgX);
+      if (d < bestDist) {
+        bestDist = d;
+        bestIdx = idx;
+      }
+    });
+    setHoverIdx(bestIdx);
+  };
+
+  const activeBar = effectiveType === "bar" && hoverIdx !== null ? chart.bars[hoverIdx] : null;
+  const lineCoords = isOverview ? chart.ollama.coordinates : chart.detail.coordinates;
+  const activeLinePt = effectiveType === "line" && hoverIdx !== null ? lineCoords[hoverIdx] : null;
+  const activeRawPoint = effectiveType === "line" && hoverIdx !== null ? chart.safe[hoverIdx] : null;
+
+  const tooltipLeftPct = activeBar
+    ? (activeBar.cx / 900) * 100
+    : activeLinePt
+      ? (activeLinePt.x / 900) * 100
+      : 50;
 
   return (
     <section className="panel token-panel">
@@ -213,26 +305,107 @@ export function TokenChart({
             {isOverview || isAntigravity ? <span><i className="legend-line is-antigravity" />ANTIGRAVITY · {displayTotal(antigravityTotal)}</span> : null}
           </div>
         </div>
-        <span className="panel-context" title={t("chart.dailyCounters")}>
-          {loading
-            ? t("common.syncing")
-            : `${range === "24H" ? t("common.today") : range} · ${chart.pointCount} ${t("chart.points")} · ${t("chart.recorded")}`} · {t(isOverview ? "chart.dualScale" : "chart.tokenScale")}
-        </span>
+        <div className="token-chart-controls">
+          <div className="chart-mode-toggle" role="group" aria-label={isZh ? "图表展示模式" : "Chart display mode"}>
+            <button
+              type="button"
+              className={`chart-mode-btn${effectiveType === "bar" ? " is-active" : ""}`}
+              onClick={() => {
+                setChartType("bar");
+                setHoverIdx(null);
+              }}
+              disabled={!hasBars}
+            >
+              {isZh ? "分时段柱状" : "Interval Bars"}
+            </button>
+            <button
+              type="button"
+              className={`chart-mode-btn${effectiveType === "line" ? " is-active" : ""}`}
+              onClick={() => {
+                setChartType("line");
+                setHoverIdx(null);
+              }}
+            >
+              {isZh ? "累计曲线" : "Cumulative"}
+            </button>
+          </div>
+          <span className="panel-context" title={t("chart.dailyCounters")}>
+            {loading
+              ? t("common.syncing")
+              : `${rangeLabel} · ${effectiveType === "bar" ? `${chart.bars.length} ${isZh ? "时段" : "buckets"}` : `${chart.pointCount} ${t("chart.points")}`}`}
+          </span>
+        </div>
       </div>
-      <div className="token-chart-wrap">
+
+      <div className="token-chart-wrap" onMouseLeave={() => setHoverIdx(null)}>
+        {activeBar ? (
+          <div
+            className="token-chart-tooltip"
+            style={{ left: `${Math.min(86, Math.max(14, tooltipLeftPct))}%` }}
+          >
+            <div className="tct-head">
+              <span>{activeBar.label}</span>
+              <strong>+{formatCompact(activeBar.value)}</strong>
+            </div>
+            {isOverview ? (
+              <div className="tct-rows">
+                <span>Ollama: {formatCompact(activeBar.bucket.ollama_tokens)}</span>
+                <span>Codex: {formatCompact(activeBar.bucket.codex_tokens)}</span>
+                <span>AG: {formatCompact(activeBar.bucket.antigravity_tokens ?? 0)}</span>
+              </div>
+            ) : (
+              <div className="tct-rows">
+                <span>{providerLabel}: {activeBar.value.toLocaleString()} Tokens</span>
+              </div>
+            )}
+          </div>
+        ) : activeLinePt && activeRawPoint ? (
+          <div
+            className="token-chart-tooltip"
+            style={{ left: `${Math.min(86, Math.max(14, tooltipLeftPct))}%` }}
+          >
+            <div className="tct-head">
+              <span>{formatBucketLabel(activeRawPoint.timestamp, range)}</span>
+              <strong>
+                {isOverview
+                  ? formatCompact(
+                      activeRawPoint.ollama_tokens +
+                        activeRawPoint.codex_tokens +
+                        (activeRawPoint.antigravity_tokens ?? 0),
+                    )
+                  : formatCompact(activeLinePt.value)}
+              </strong>
+            </div>
+            {isOverview ? (
+              <div className="tct-rows">
+                <span>Ollama: {formatCompact(activeRawPoint.ollama_tokens)}</span>
+                <span>Codex: {formatCompact(activeRawPoint.codex_tokens)}</span>
+                <span>AG: {formatCompact(activeRawPoint.antigravity_tokens ?? 0)}</span>
+              </div>
+            ) : (
+              <div className="tct-rows">
+                <span>{isZh ? "累计" : "Cumulative"}: {activeLinePt.value.toLocaleString()}</span>
+              </div>
+            )}
+          </div>
+        ) : null}
+
         <div className="y-axis" aria-hidden="true">
           {yAxisLabels.map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}
         </div>
         <svg
+          ref={svgRef}
           className="token-chart"
           viewBox="0 0 900 250"
           preserveAspectRatio="none"
           role="img"
           aria-label={isOverview ? t("chart.overviewAria") : t("chart.providerAria", { provider: providerName })}
+          onMouseMove={handleSvgMove}
+          style={{ cursor: "crosshair" }}
         >
           <defs>
             <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={gradientColor} stopOpacity="0.12" />
+              <stop offset="0%" stopColor={gradientColor} stopOpacity="0.18" />
               <stop offset="100%" stopColor={gradientColor} stopOpacity="0" />
             </linearGradient>
           </defs>
@@ -240,13 +413,81 @@ export function TokenChart({
             {[0, 1, 2, 3].map((line) => <line key={`h-${line}`} x1="0" y1={line * 83.33} x2="900" y2={line * 83.33} />)}
             {[0, 1, 2, 3, 4, 5, 6].map((line) => <line key={`v-${line}`} x1={line * 150} y1="0" x2={line * 150} y2="250" />)}
           </g>
-          <polygon className="chart-area" style={{ fill: `url(#${gradientId})` }} points={isOverview ? chart.ollama.area : chart.detail.area} />
-          {isOverview || isOllama ? <ChartLine className="chart-line ollama-line" points={isOverview ? chart.ollama.points : chart.detail.points} /> : null}
-          {isOverview || isCodex ? <ChartLine className="chart-line codex-line" points={isOverview ? chart.codex.points : chart.detail.points} /> : null}
-          {isOverview || isAntigravity ? <ChartLine className="chart-line antigravity-line" points={isOverview ? chart.antigravity.points : chart.detail.points} /> : null}
+
+          {effectiveType === "bar" ? (
+            <g>
+              {chart.bars.map((bar) => {
+                const isHovered = hoverIdx === bar.idx;
+                if (isOverview) {
+                  const totalH = bar.height;
+                  const sum = Math.max(1, bar.value);
+                  const olH = (bar.bucket.ollama_tokens / sum) * totalH;
+                  const cdH = (bar.bucket.codex_tokens / sum) * totalH;
+                  const agH = ((bar.bucket.antigravity_tokens ?? 0) / sum) * totalH;
+                  const baseY = 238;
+                  return (
+                    <g key={bar.bucket.timestamp} opacity={hoverIdx === null || isHovered ? 1 : 0.45}>
+                      {isHovered ? (
+                        <rect x={bar.x - 4} y={12} width={bar.width + 8} height={226} fill="rgba(255,255,255,0.04)" rx="4" />
+                      ) : null}
+                      {olH > 0 ? <rect x={bar.x} y={baseY - olH} width={bar.width} height={olH} fill="#06b6d4" rx="2" /> : null}
+                      {cdH > 0 ? <rect x={bar.x} y={baseY - olH - cdH} width={bar.width} height={cdH} fill="#a855f7" rx="2" /> : null}
+                      {agH > 0 ? <rect x={bar.x} y={baseY - olH - cdH - agH} width={bar.width} height={agH} fill="#f59e0b" rx="2" /> : null}
+                    </g>
+                  );
+                }
+                return (
+                  <g key={bar.bucket.timestamp} opacity={hoverIdx === null || isHovered ? 1 : 0.45}>
+                    {isHovered ? (
+                      <rect x={bar.x - 4} y={12} width={bar.width + 8} height={226} fill="rgba(255,255,255,0.04)" rx="4" />
+                    ) : null}
+                    {bar.height > 0 ? (
+                      <rect
+                        x={bar.x}
+                        y={bar.y}
+                        width={bar.width}
+                        height={bar.height}
+                        fill={gradientColor}
+                        fillOpacity={isHovered ? 0.95 : 0.78}
+                        rx="3"
+                      />
+                    ) : null}
+                  </g>
+                );
+              })}
+            </g>
+          ) : (
+            <>
+              <polygon className="chart-area" style={{ fill: `url(#${gradientId})` }} points={isOverview ? chart.ollama.area : chart.detail.area} />
+              {isOverview || isOllama ? <ChartLine className="chart-line ollama-line" points={isOverview ? chart.ollama.points : chart.detail.points} /> : null}
+              {isOverview || isCodex ? <ChartLine className="chart-line codex-line" points={isOverview ? chart.codex.points : chart.detail.points} /> : null}
+              {isOverview || isAntigravity ? <ChartLine className="chart-line antigravity-line" points={isOverview ? chart.antigravity.points : chart.detail.points} /> : null}
+              {activeLinePt ? (
+                <>
+                  <line
+                    x1={activeLinePt.x}
+                    y1={0}
+                    x2={activeLinePt.x}
+                    y2={250}
+                    stroke="rgba(255,255,255,0.32)"
+                    strokeDasharray="3 3"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <circle cx={activeLinePt.x} cy={activeLinePt.y} r="4.5" fill={gradientColor} stroke="#ffffff" strokeWidth="1.8" />
+                </>
+              ) : null}
+            </>
+          )}
         </svg>
         <div className="x-axis" aria-hidden="true">
-          {axisLabels.map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}
+          {effectiveType === "bar" && chart.bars.length > 0
+            ? chart.bars
+                .filter((_, idx) => {
+                  const step = Math.max(1, Math.ceil(chart.bars.length / 6));
+                  return idx % step === 0 || idx === chart.bars.length - 1;
+                })
+                .map((bar) => <span key={bar.bucket.timestamp}>{bar.label}</span>)
+            : axisLabels.map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}
         </div>
       </div>
       <div className="chart-summary">

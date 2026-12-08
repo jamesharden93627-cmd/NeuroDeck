@@ -46,6 +46,22 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
   const ramPercent = formatPercent(hardware.ram_used_gb, hardware.ram_total_gb);
   const vramPercent = formatPercent(hardware.vram_used_gb, hardware.vram_total_gb);
 
+  const cpuCoresText =
+    hardware.cpu_cores_physical && hardware.cpu_cores_logical
+      ? isZh
+        ? `${hardware.cpu_cores_physical} 核 ${hardware.cpu_cores_logical} 线程`
+        : `${hardware.cpu_cores_physical}C / ${hardware.cpu_cores_logical}T`
+      : hardware.cpu_cores_logical
+        ? isZh
+          ? `${hardware.cpu_cores_logical} 逻辑核心`
+          : `${hardware.cpu_cores_logical} Threads`
+        : "";
+
+  const cpuClockText = hardware.cpu_frequency_mhz > 0 ? `${hardware.cpu_frequency_mhz.toFixed(0)} MHz` : "";
+  const cpuSubtitle =
+    [hardware.cpu_name, cpuCoresText, cpuClockText].filter(Boolean).join(" · ") ||
+    (isZh ? "主机计算核心" : "Host CPU");
+
   const channels: TelemetryChannel[] = [
     {
       key: "gpu",
@@ -76,7 +92,7 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
     {
       key: "cpu",
       title: isZh ? "处理器 · CPU" : "PROCESSOR · CPU",
-      subtitle: hardware.cpu_frequency_mhz > 0 ? `${hardware.cpu_frequency_mhz.toFixed(0)} MHz` : isZh ? "主机计算核心" : "Host CPU",
+      subtitle: cpuSubtitle,
       currentPercent: hardware.cpu_usage,
       currentText: `${hardware.cpu_usage.toFixed(0)}%`,
       available: true,
@@ -97,31 +113,62 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
 
   const tempVal = hardware.gpu_temperature_c;
   const tempTone = tempVal !== null ? (tempVal >= 85 ? "danger" : tempVal >= 75 ? "warn" : "normal") : "normal";
+  const freeVramGb = Math.max(0, hardware.vram_total_gb - hardware.vram_used_gb);
+  const freeRamGb = Math.max(0, hardware.ram_total_gb - hardware.ram_used_gb);
+
+  // 智能传感器条：仅展示有真实读数的硬件传感器；AMD/Intel 无温度功耗时自动补齐核心、可用显存与可用内存
+  const sensorItems: Array<{ label: string; value: string; tone?: "normal" | "warn" | "danger" }> = [];
+  if (tempVal !== null) {
+    sensorItems.push({ label: isZh ? "GPU 温度" : "GPU Temp", value: `${tempVal.toFixed(0)}°C`, tone: tempTone });
+  }
+  if (hardware.gpu_power_w !== null) {
+    sensorItems.push({ label: isZh ? "实时功耗" : "Board Power", value: `${hardware.gpu_power_w.toFixed(0)} W` });
+  }
+  if (hardware.gpu_fan_percent !== null) {
+    sensorItems.push({ label: isZh ? "风扇转速" : "Fan Speed", value: `${hardware.gpu_fan_percent.toFixed(0)}%` });
+  }
+  if (hardware.cpu_cores_physical || hardware.cpu_cores_logical) {
+    sensorItems.push({
+      label: isZh ? "CPU 核心" : "CPU Cores",
+      value:
+        hardware.cpu_cores_physical && hardware.cpu_cores_logical
+          ? `${hardware.cpu_cores_physical}C / ${hardware.cpu_cores_logical}T`
+          : `${hardware.cpu_cores_logical}T`,
+    });
+  }
+  sensorItems.push({
+    label: isZh ? "CPU 主频" : "CPU Clock",
+    value: hardware.cpu_frequency_mhz > 0 ? `${hardware.cpu_frequency_mhz.toFixed(0)} MHz` : "—",
+  });
+  if (sensorItems.length < 5 && hardware.gpu_available) {
+    sensorItems.push({
+      label: isZh ? "可用显存" : "Free VRAM",
+      value: `${freeVramGb.toFixed(1)} GB`,
+      tone: vramPercent >= 92 ? "danger" : vramPercent >= 80 ? "warn" : "normal",
+    });
+  }
+  if (sensorItems.length < 5) {
+    sensorItems.push({
+      label: isZh ? "可用内存" : "Free RAM",
+      value: `${freeRamGb.toFixed(1)} GB`,
+      tone: ramPercent >= 92 ? "danger" : ramPercent >= 80 ? "warn" : "normal",
+    });
+  }
+  sensorItems.push({
+    label: isZh ? "系统运行" : "Uptime",
+    value: formatDuration(hardware.uptime_seconds, i18n.resolvedLanguage),
+  });
 
   return (
     <section className="hw-live-shell" aria-label={isZh ? "硬件实时遥测" : "Hardware Live Telemetry"}>
-      {/* 顶部紧凑传感器条：一次展示非重复的传感器指标 */}
+      {/* 顶部紧凑传感器条：只展示真实有读数的传感器，拒绝一排空横杠 */}
       <div className="hw-sensor-strip">
-        <div className="hw-sensor-item">
-          <span>{isZh ? "GPU 温度" : "GPU Temp"}</span>
-          <strong className={`is-${tempTone}`}>{tempVal !== null ? `${tempVal.toFixed(0)}°C` : "—"}</strong>
-        </div>
-        <div className="hw-sensor-item">
-          <span>{isZh ? "实时功耗" : "Board Power"}</span>
-          <strong>{hardware.gpu_power_w !== null ? `${hardware.gpu_power_w.toFixed(0)} W` : "—"}</strong>
-        </div>
-        <div className="hw-sensor-item">
-          <span>{isZh ? "风扇转速" : "Fan Speed"}</span>
-          <strong>{hardware.gpu_fan_percent !== null ? `${hardware.gpu_fan_percent.toFixed(0)}%` : "—"}</strong>
-        </div>
-        <div className="hw-sensor-item">
-          <span>{isZh ? "CPU 主频" : "CPU Clock"}</span>
-          <strong>{hardware.cpu_frequency_mhz > 0 ? `${hardware.cpu_frequency_mhz.toFixed(0)} MHz` : "—"}</strong>
-        </div>
-        <div className="hw-sensor-item">
-          <span>{isZh ? "系统运行" : "Uptime"}</span>
-          <strong>{formatDuration(hardware.uptime_seconds, i18n.resolvedLanguage)}</strong>
-        </div>
+        {sensorItems.map((item) => (
+          <div className="hw-sensor-item" key={item.label}>
+            <span>{item.label}</span>
+            <strong className={`is-${item.tone ?? "normal"}`}>{item.value}</strong>
+          </div>
+        ))}
       </div>
 
       {/* 主体：任务管理器风格 2×2 同步网格实时波形 */}

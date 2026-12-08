@@ -369,9 +369,14 @@ export function VitalsInspector({
     tintColor = "var(--v-green)";
     targetView = "hardware";
     const hw = snapshot.hardware;
+    const ramPct = Math.round(formatPercent(hw.ram_used_gb, hw.ram_total_gb));
+    const coresLabel =
+      hw.cpu_cores_physical && hw.cpu_cores_logical
+        ? `${hw.cpu_cores_physical}C/${hw.cpu_cores_logical}T · `
+        : "";
 
-    title = isZh ? "主机计算与物理内存" : "Host CPU & Physical Memory";
-    subtitle = `${hw.cpu_frequency_mhz} MHz · ${formatDuration(hw.uptime_seconds, isZh ? "zh" : "en")}`;
+    title = isZh ? "主机算力与内存概览" : "Host Compute & Memory";
+    subtitle = `${hw.cpu_name || `${hw.cpu_frequency_mhz} MHz`} · ${coresLabel}${formatDuration(hw.uptime_seconds, isZh ? "zh" : "en")}`;
     icon = <HardwareIcon style={{ color: "#22c55e" }} />;
     targetAction = isZh ? "进入硬件遥测" : "Hardware Telemetry";
     sessionHeadTitle = isZh ? "主机物理资源拓扑" : "Physical Resource Topology";
@@ -379,23 +384,23 @@ export function VitalsInspector({
     stats = [
       {
         label: isZh ? "CPU 总体负载" : "CPU Utilization",
-        value: `${hw.cpu_usage}%`,
-        sub: isZh ? "全部物理核心平均" : "All physical cores",
+        value: `${hw.cpu_usage.toFixed(1)}%`,
+        sub: hw.cpu_frequency_mhz > 0 ? `${hw.cpu_frequency_mhz.toFixed(0)} MHz` : isZh ? "全部逻辑核心" : "All logical cores",
+      },
+      {
+        label: isZh ? "GPU 核心负载" : "GPU Utilization",
+        value: hw.gpu_available ? `${hw.gpu_usage.toFixed(0)}%` : "—",
+        sub: hw.gpu_available ? `${hw.vram_used_gb.toFixed(1)} / ${hw.vram_total_gb.toFixed(1)} GB VRAM` : isZh ? "未检测到显卡" : "No GPU",
       },
       {
         label: isZh ? "物理内存占用" : "RAM Usage",
         value: `${hw.ram_used_gb.toFixed(1)} GB`,
-        sub: `${isZh ? "物理总内存" : "Total"}: ${hw.ram_total_gb.toFixed(1)} GB`,
-      },
-      {
-        label: isZh ? "核心工作主频" : "Clock Frequency",
-        value: `${hw.cpu_frequency_mhz} MHz`,
-        sub: isZh ? "动态调度频段" : "Dynamic scaling",
+        sub: `${ramPct}% · ${isZh ? "总计" : "Total"} ${hw.ram_total_gb.toFixed(0)} GB`,
       },
       {
         label: isZh ? "系统运行时长" : "System Uptime",
         value: formatDuration(hw.uptime_seconds, isZh ? "zh" : "en"),
-        sub: isZh ? "主机正常运行" : "Continuous uptime",
+        sub: coresLabel ? `${hw.cpu_cores_physical} 核 ${hw.cpu_cores_logical} 线程` : isZh ? "主机持续运行" : "Continuous uptime",
       },
     ];
 

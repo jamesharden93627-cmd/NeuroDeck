@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
-import { formatCompact, formatDuration, formatPercent } from "../../utils/format";
+import { formatCompact, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
 import { AntigravityIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
+import { HostGaugesCard } from "./HostGaugesCard";
 import { VitalsCard } from "./VitalsCard";
 import { VitalsInspector } from "./VitalsInspector";
 import { WorthALook } from "./WorthALook";
@@ -47,11 +48,12 @@ export function VitalsOverview({
   const ollamaSpark = history.map((p) => p.ollama_tokens ?? 0);
   const codexSpark = history.map((p) => p.codex_tokens ?? 0);
   const agSpark = history.map((p) => p.antigravity_tokens ?? 0);
-  const gpuSpark = history.map((p) => p.gpu_usage ?? 0);
-  const ramSpark = history.map((p) => p.ram_usage ?? 0);
+  const vramSpark = history.map((p) => p.vram_usage ?? 0);
   const volumeSpark = history.map(
     (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0)
   );
+  const vramPct = formatPercent(hw.vram_used_gb, hw.vram_total_gb);
+  const freeVramGb = Math.max(0, hw.vram_total_gb - hw.vram_used_gb);
 
   const isOllamaStreaming = ol.tokens_per_second > 0 || ol.inflight_requests > 0;
   const isInferenceActive = isOllamaStreaming || (ag.online && ag.status === "active");
@@ -154,46 +156,51 @@ export function VitalsOverview({
             onClick={() => setSelectedCard("antigravity")}
           />
 
-          {/* 4. GPU 卡片 */}
+          {/* 4. 显存与模型驻留卡片（与第 5 卡 CPU·GPU·RAM 负载表盘去重，专注显存与模型驻留） */}
           <VitalsCard
             cardKey="gpu"
-            title="GPU ACCEL"
+            title={isZh ? "显存与驻留" : "VRAM & MODEL"}
             icon={<HardwareIcon />}
-            subtitle={hw.gpu_name || (isZh ? "独立显卡加速" : "Discrete GPU Acceleration")}
-            figureValue={hw.gpu_usage}
-            figureUnit="%"
+            subtitle={
+              hw.gpu_available
+                ? `${hw.gpu_name}${ol.model && ol.model !== "No model loaded" ? ` · ${ol.model}` : ""}`
+                : isZh
+                  ? "未检测到独立显卡"
+                  : "No discrete GPU"
+            }
+            figureValue={hw.gpu_available ? hw.vram_used_gb.toFixed(1) : "—"}
+            figureUnit={hw.gpu_available ? `/ ${hw.vram_total_gb.toFixed(0)} GB` : ""}
             statusState={hw.gpu_available ? "active" : "offline"}
-            delta={isInferenceActive ? { text: "AI ACTIVE", positive: true, live: true } : (hw.gpu_temperature_c !== null ? { text: `${hw.gpu_temperature_c}°C`, positive: hw.gpu_temperature_c < 75 } : { text: "READY" })}
+            delta={
+              isInferenceActive
+                ? { text: "AI ACTIVE", positive: true, live: true }
+                : hw.gpu_available
+                  ? { text: `${vramPct.toFixed(0)}% VRAM`, positive: vramPct < 85 }
+                  : { text: "OFFLINE" }
+            }
             sparklineUnit="%"
             stats={[
-              { label: isZh ? "显存占用" : "VRAM", value: `${hw.vram_used_gb.toFixed(1)}G` },
-              { label: isZh ? "核心温度" : "Temp", value: hw.gpu_temperature_c !== null ? `${hw.gpu_temperature_c}°C` : "N/A" },
-              { label: isZh ? "实时功耗" : "Power", value: hw.gpu_power_w !== null ? `${hw.gpu_power_w}W` : "N/A" },
+              {
+                label: isZh ? "可用显存" : "Free VRAM",
+                value: hw.gpu_available ? `${freeVramGb.toFixed(1)}G` : "—",
+              },
+              {
+                label: isZh ? "上下文上限" : "Ctx Limit",
+                value: ol.context_size > 0 ? formatCompact(ol.context_size) : "—",
+              },
+              hw.gpu_temperature_c !== null
+                ? { label: isZh ? "核心温度" : "Temp", value: `${hw.gpu_temperature_c}°C` }
+                : { label: isZh ? "GPU 负载" : "GPU Load", value: hw.gpu_available ? `${hw.gpu_usage.toFixed(0)}%` : "—" },
             ]}
-            sparklineValues={gpuSpark}
+            sparklineValues={vramSpark}
             tintColor="var(--v-pink)"
             isSelected={selectedCard === "gpu"}
             onClick={() => setSelectedCard("gpu")}
           />
 
-          {/* 5. Host Memory & CPU 卡片 */}
-          <VitalsCard
-            cardKey="host"
-            title="HOST MEMORY"
-            icon={<HardwareIcon />}
-            subtitle={`${hw.cpu_frequency_mhz} MHz · Uptime ${formatDuration(hw.uptime_seconds, isZh ? "zh" : "en")}`}
-            figureValue={formatPercent(hw.ram_used_gb, hw.ram_total_gb).toFixed(0)}
-            figureUnit="%"
-            statusState="active"
-            delta={{ text: `${hw.cpu_usage}% LOAD`, positive: hw.cpu_usage < 80 }}
-            sparklineUnit="%"
-            stats={[
-              { label: isZh ? "物理内存" : "RAM", value: `${hw.ram_used_gb.toFixed(1)}G` },
-              { label: isZh ? "CPU负载" : "CPU", value: `${hw.cpu_usage}%` },
-              { label: isZh ? "总容量" : "Total", value: `${hw.ram_total_gb.toFixed(0)}G` },
-            ]}
-            sparklineValues={ramSpark}
-            tintColor="var(--v-green)"
+          {/* 5. CPU · GPU · RAM 三联仪表盘卡片 */}
+          <HostGaugesCard
+            hardware={hw}
             isSelected={selectedCard === "host"}
             onClick={() => setSelectedCard("host")}
           />

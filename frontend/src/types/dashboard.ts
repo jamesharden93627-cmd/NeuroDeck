@@ -25,6 +25,9 @@ export interface ProviderSnapshot {
 }
 
 export interface HardwareSnapshot {
+  cpu_name?: string;
+  cpu_cores_physical?: number;
+  cpu_cores_logical?: number;
   cpu_usage: number;
   cpu_frequency_mhz: number;
   ram_used_gb: number;
@@ -135,6 +138,7 @@ export interface OllamaRequestRecord {
 
 export interface OllamaProxyStatus {
   proxy_url: string;
+  lan_url?: string | null;
   upstream_url: string;
   requests_today: number;
   total_tokens: number;
@@ -144,5 +148,39 @@ export interface OllamaProxyStatus {
   inflight_requests: number;
   live_output_tokens: number;
   metric_precision: string;
+}
+
+export interface OllamaModelInfo {
+  name: string;
+  size_gb: number;
+  parameter_size: string;
+  quantization_level: string;
+  family: string;
+  modified_at: string | null;
+  loaded: boolean;
+  size_vram_gb: number;
+  context_length: number;
+  expires_at: string | null;
+}
+
+export interface OllamaModelsResponse {
+  online: boolean;
+  models: OllamaModelInfo[];
+  loaded_count: number;
+  total_size_gb: number;
+  loaded_vram_gb: number;
+  detail: string | null;
+}
+
+export interface OllamaProxyTestResult {
+  ok: boolean;
+  proxy_ok: boolean;
+  upstream_ok: boolean;
+  latency_ms: number;
+  ollama_version: string | null;
+  proxy_url: string;
+  lan_url: string | null;
+  upstream_url: string;
+  detail: string | null;
 }
 

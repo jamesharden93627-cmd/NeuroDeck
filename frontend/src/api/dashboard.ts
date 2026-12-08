@@ -1,5 +1,7 @@
 import type {
+  OllamaModelsResponse,
   OllamaProxyStatus,
+  OllamaProxyTestResult,
   OllamaRequestRecord,
   OverviewSnapshot,
   TimeRange,
@@ -74,6 +76,35 @@ export async function fetchOllamaProxyStatus(
   signal?: AbortSignal,
 ): Promise<OllamaProxyStatus> {
   return fetchJson("/api/ollama/proxy-status", signal);
+}
+
+/** 功能：获取本机已安装 Ollama 模型清单与显存驻留状态。 */
+export async function fetchOllamaModels(
+  signal?: AbortSignal,
+): Promise<OllamaModelsResponse> {
+  return fetchJson("/api/ollama/models", signal);
+}
+
+/** 功能：一键卸载常驻 Ollama 模型以释放显存。 */
+export async function unloadOllamaModel(model: string): Promise<{ ok: boolean; model: string; detail?: string }> {
+  const response = await fetch("/api/ollama/models/unload", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Unload failed: ${response.status}`);
+  return response.json() as Promise<{ ok: boolean; model: string; detail?: string }>;
+}
+
+/** 功能：触发 :11435 代理与 Ollama 上游的端到端探活测试。 */
+export async function testOllamaProxy(): Promise<OllamaProxyTestResult> {
+  const response = await fetch("/api/ollama/proxy-test", {
+    method: "POST",
+    signal: AbortSignal.timeout(6_000),
+  });
+  if (!response.ok) throw new Error(`Proxy test failed: ${response.status}`);
+  return response.json() as Promise<OllamaProxyTestResult>;
 }
 
 export function realtimeUrl(): string {

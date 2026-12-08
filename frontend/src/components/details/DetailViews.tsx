@@ -11,6 +11,7 @@ import { AntigravityAnalytics } from "./AntigravityAnalytics";
 import { CodexAnalytics } from "./CodexAnalytics";
 import { HardwareLiveGrid } from "./HardwareLiveGrid";
 import { OllamaCockpit } from "./OllamaCockpit";
+import { OllamaModelsPanel } from "./OllamaModelsPanel";
 import { OllamaRequestsTable } from "./OllamaRequestsTable";
 
 interface DetailProps {
@@ -278,6 +279,9 @@ export function OllamaDetail({ snapshot, history, tokenActivity, range, activity
           )}
         </div>
       </div>
+
+      {/* 本地模型清单、一键卸载显存与代理端到端探活 */}
+      <OllamaModelsPanel proxyStatus={proxyStatus} refreshSignal={`${ollama.model}-${ollama.status}-${ollama.context_size}`} />
     </>
   );
 }
@@ -337,9 +341,16 @@ export function CodexDetail({ snapshot, tokenActivity, range, activityLoading, o
 
 /** 功能：集中展示 GPU/VRAM/CPU/RAM 实时 2×2 同步波形及传感器摘要，去除重复卡片。 */
 export function HardwareDetail({ snapshot, history, onNavigate }: DetailProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const hardware = snapshot.hardware;
   const isInferenceActive = snapshot.ollama.tokens_per_second > 0 || (snapshot.antigravity.online && snapshot.antigravity.status === "active");
+  const cpuCores =
+    hardware.cpu_cores_physical && hardware.cpu_cores_logical
+      ? isZh
+        ? `${hardware.cpu_cores_physical} 核 ${hardware.cpu_cores_logical} 线程`
+        : `${hardware.cpu_cores_physical}C / ${hardware.cpu_cores_logical}T`
+      : "";
 
   return (
     <>
@@ -351,7 +362,23 @@ export function HardwareDetail({ snapshot, history, onNavigate }: DetailProps) {
         status={hardware.gpu_available ? "online" : "offline"}
         onNavigate={onNavigate}
         badge={isInferenceActive ? <span className="badge-inference-active">INFERENCE ACTIVE</span> : null}
-      />
+      >
+        <div className="proxy-card">
+          <span className="eyeline">{isZh ? "主机处理器 · CPU" : "HOST PROCESSOR · CPU"}</span>
+          <strong title={hardware.cpu_name || undefined}>
+            {hardware.cpu_name || `${hardware.cpu_usage.toFixed(1)}% CPU`}
+          </strong>
+          <small>
+            {[
+              cpuCores,
+              hardware.cpu_frequency_mhz > 0 ? `${hardware.cpu_frequency_mhz.toFixed(0)} MHz` : "",
+              `${hardware.ram_total_gb.toFixed(0)} GB RAM`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </small>
+        </div>
+      </DetailHero>
       <HardwareLiveGrid hardware={hardware} history={history} />
       <SignalsTable signals={snapshot.recent_signals.filter((signal) => ["GPU", "HARDWARE", "SYSTEM"].includes(signal.source))} />
     </>
