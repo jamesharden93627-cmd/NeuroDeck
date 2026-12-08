@@ -41,7 +41,8 @@ export function VitalsOverview({
   const codexTotal = getRangeTokenTotal(codex, range);
   const agTotal = getRangeTokenTotal(ag, range);
   const ccTotal = cc ? getRangeTokenTotal(cc, range) : 0;
-  const combTotal = olTotal + codexTotal + agTotal + ccTotal;
+  const overlapTotal = snapshot.token_overlap?.[range] ?? 0;
+  const combTotal = Math.max(0, olTotal + codexTotal + agTotal + ccTotal - overlapTotal);
 
   const olUsage = getRangeUsage(ol, range);
   const codexUsage = getRangeUsage(codex, range);
@@ -258,7 +259,15 @@ export function VitalsOverview({
                 <path d="M18 20V10M12 20V4M6 20v-6" />
               </svg>
             }
-            subtitle={isZh ? "Ollama · Codex · Antigravity · Claude Code 四端统一汇总" : "All 4 Providers Combined"}
+            subtitle={
+              overlapTotal > 0
+                ? isZh
+                  ? `四端净汇总（已扣减本地代理重叠 ${formatCompact(overlapTotal)}）`
+                  : `All 4 net combined (${formatCompact(overlapTotal)} proxy overlap deduped)`
+                : isZh
+                  ? "Ollama · Codex · Antigravity · Claude Code 四端统一汇总"
+                  : "All 4 Providers Combined"
+            }
             figureValue={formatCompact(combTotal)}
             figureUnit="Tokens"
             statusState="active"

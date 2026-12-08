@@ -202,6 +202,7 @@ export function useDashboard(range: TimeRange): DashboardState {
                   codex_accounting: payload.codex_accounting,
                   antigravity_accounting: payload.antigravity_accounting,
                   claude_code_accounting: payload.claude_code_accounting,
+                  token_overlap: payload.token_overlap,
                   hardware: payload.hardware,
                   history: overviewHistory,
                   recent_signals: payload.recent_signals,

@@ -513,10 +513,19 @@ export function VitalsInspector({
     const codexTotal = getRangeTokenTotal(snapshot.codex, range);
     const agTotal = getRangeTokenTotal(snapshot.antigravity, range);
     const ccTotal = snapshot.claude_code ? getRangeTokenTotal(snapshot.claude_code, range) : 0;
-    const combTotal = olTotal + codexTotal + agTotal + ccTotal;
+    const overlapTotal = snapshot.token_overlap?.[range] ?? 0;
+    const combTotal = Math.max(0, olTotal + codexTotal + agTotal + ccTotal - overlapTotal);
+    const shareDenom = Math.max(1, olTotal + codexTotal + agTotal + ccTotal);
 
     title = isZh ? "统一 Token 产出账本" : "Unified Token Output Ledger";
-    subtitle = isZh ? "四端模型跨源聚合统计" : "Multi-provider telemetry aggregation";
+    subtitle =
+      overlapTotal > 0
+        ? isZh
+          ? `四端净汇总 · 已扣减本地代理重叠 ${formatCompact(overlapTotal)}`
+          : `Net 4-engine total · ${formatCompact(overlapTotal)} proxy overlap deduped`
+        : isZh
+          ? "四端模型跨源聚合统计"
+          : "Multi-provider telemetry aggregation";
     icon = (
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#3b82f6" strokeWidth="2">
         <path d="M18 20V10M12 20V4M6 20v-6" />
@@ -525,10 +534,10 @@ export function VitalsInspector({
     targetAction = isZh ? "查看全量请求" : "View Requests";
     sessionHeadTitle = isZh ? "四端贡献流水分布" : "Provider Contribution Stream";
 
-    const olPct = combTotal > 0 ? Math.round((olTotal / combTotal) * 100) : 0;
-    const codexPct = combTotal > 0 ? Math.round((codexTotal / combTotal) * 100) : 0;
-    const agPct = combTotal > 0 ? Math.round((agTotal / combTotal) * 100) : 0;
-    const ccPct = combTotal > 0 ? Math.round((ccTotal / combTotal) * 100) : 0;
+    const olPct = combTotal > 0 ? Math.round((olTotal / shareDenom) * 100) : 0;
+    const codexPct = combTotal > 0 ? Math.round((codexTotal / shareDenom) * 100) : 0;
+    const agPct = combTotal > 0 ? Math.round((agTotal / shareDenom) * 100) : 0;
+    const ccPct = combTotal > 0 ? Math.round((ccTotal / shareDenom) * 100) : 0;
 
     stats = [
       {

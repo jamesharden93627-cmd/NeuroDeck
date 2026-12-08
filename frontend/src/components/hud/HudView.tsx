@@ -180,13 +180,14 @@ export function HudView({
     : "";
   const avgY = avgSpeed > 0 ? padT + (1 - Math.min(1, avgSpeed / curveMax)) * plotH : null;
 
-  // 四端 Token
+  // 四端 Token（扣减 Ollama 与 Claude Code 本地代理重叠部分）
   const olTotal = getRangeTokenTotal(ol, range);
   const codexTotal = getRangeTokenTotal(codex, range);
   const agTotal = getRangeTokenTotal(ag, range);
   const ccTotal = cc ? getRangeTokenTotal(cc, range) : 0;
-  const combined = olTotal + codexTotal + agTotal + ccTotal;
-  const safeDiv = Math.max(1, combined);
+  const overlapTotal = snapshot.token_overlap?.[range] ?? 0;
+  const combined = Math.max(0, olTotal + codexTotal + agTotal + ccTotal - overlapTotal);
+  const safeDiv = Math.max(1, olTotal + codexTotal + agTotal + ccTotal);
 
   const providers = [
     { key: "ag", name: "Antigravity", model: ag.model || "Gemini", tokens: agTotal, color: "#f59e0b" },

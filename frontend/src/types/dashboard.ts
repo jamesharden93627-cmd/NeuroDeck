@@ -98,6 +98,7 @@ export interface OverviewSnapshot {
   codex_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   antigravity_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   claude_code_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
+  token_overlap?: Partial<Record<TimeRange, number>>;
   hardware: HardwareSnapshot;
   history: TrendPoint[];
   recent_signals: SignalEvent[];
@@ -115,6 +116,7 @@ export interface RealtimeUpdate {
   codex_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   antigravity_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   claude_code_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
+  token_overlap?: Partial<Record<TimeRange, number>>;
   hardware: HardwareSnapshot;
   history_point: TrendPoint | null;
   history: [];
