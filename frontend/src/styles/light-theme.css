@@ -84,6 +84,7 @@
   --surface: #ffffff;
   --surface-raised: #f8fafc;
   --surface-soft: #eef2f7;
+  --panel: #ffffff;
   --line: rgba(15, 23, 42, 0.1);
   --line-strong: rgba(15, 23, 42, 0.18);
   --text: #0f172a;
@@ -423,3 +424,253 @@
   border: 1px solid rgba(15, 23, 42, 0.08);
   color: var(--v-ink-2);
 }
+
+/* ==========================================================================
+   Antigravity & Codex Ledger / Insights (SESSION 03, COMPARE 01, HEATMAP)
+   ========================================================================== */
+:root[data-theme="light"] .codex-ledger-panel {
+  background: #ffffff;
+  border-color: rgba(124, 58, 237, 0.22);
+}
+
+:root[data-theme="light"] .ledger-summary {
+  background: #f8fafc;
+  border-bottom-color: rgba(15, 23, 42, 0.09);
+}
+
+:root[data-theme="light"] .ledger-summary dd {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .codex-insights {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .codex-insight-section {
+  background: #ffffff;
+}
+
+:root[data-theme="light"] .codex-baseline-card {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.09);
+}
+
+:root[data-theme="light"] .codex-baseline-card.is-current {
+  background: rgba(124, 58, 237, 0.07);
+  border-color: rgba(124, 58, 237, 0.35);
+}
+
+:root[data-theme="light"] .codex-baseline-card > strong {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .codex-baseline-card > small.is-down {
+  color: #dc2626;
+}
+
+:root[data-theme="light"] .codex-composition-chart line {
+  stroke: rgba(15, 23, 42, 0.09);
+}
+
+:root[data-theme="light"] .codex-svg-scroll,
+:root[data-theme="light"] .ledger-ranking,
+:root[data-theme="light"] .ledger-session-scroll {
+  scrollbar-color: rgba(15, 23, 42, 0.2) transparent;
+}
+
+:root[data-theme="light"] .ledger-dimension {
+  background: #ffffff;
+  border-right-color: rgba(15, 23, 42, 0.09);
+}
+
+:root[data-theme="light"] .ledger-dimension h3,
+:root[data-theme="light"] .ledger-rank-heading > strong {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .ledger-rank-heading > span {
+  color: #6d28d9;
+}
+
+:root[data-theme="light"] .ledger-rank-heading > b,
+:root[data-theme="light"] .ledger-sessions td:last-child strong {
+  color: #6d28d9;
+}
+
+:root[data-theme="light"] .ledger-rank-track,
+:root[data-theme="light"] .progress-track {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .ledger-sessions th {
+  background: #f1f5f9;
+  color: #475569;
+  border-bottom-color: rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .ledger-sessions th,
+:root[data-theme="light"] .ledger-sessions td {
+  border-right-color: rgba(15, 23, 42, 0.07);
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .ledger-sessions td {
+  color: #334155;
+}
+
+:root[data-theme="light"] .ledger-sessions td strong {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .signals-panel th {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+:root[data-theme="light"] .signals-panel td {
+  color: #334155;
+}
+
+/* ==========================================================================
+   Operations Page Controls, Filters, Table & Status Pills in Light Mode
+   ========================================================================== */
+:root[data-theme="light"] .vitals-app .ops-filters select,
+:root[data-theme="light"] .vitals-app .ops-filters input,
+:root[data-theme="light"] .vitals-app .ops-pagination select {
+  background-color: #ffffff;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, 0.16);
+}
+
+:root[data-theme="light"] .vitals-app .ops-filters select,
+:root[data-theme="light"] .vitals-app .ops-pagination select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23475569' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
+}
+
+:root[data-theme="light"] .vitals-app .ops-filters select option,
+:root[data-theme="light"] .vitals-app .ops-pagination select option {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .vitals-app .ops-filters select:hover,
+:root[data-theme="light"] .vitals-app .ops-filters input:hover,
+:root[data-theme="light"] .vitals-app .ops-pagination select:hover {
+  background-color: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.28);
+}
+
+:root[data-theme="light"] .vitals-app .ops-button {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.15);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .vitals-app .ops-button:hover:not(:disabled) {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.26);
+}
+
+:root[data-theme="light"] .vitals-app .ops-button.primary {
+  background: #0891b2;
+  border-color: #0891b2;
+  color: #ffffff;
+}
+
+:root[data-theme="light"] .vitals-app .ops-button.primary:hover:not(:disabled) {
+  background: #0e7490;
+  border-color: #0e7490;
+}
+
+:root[data-theme="light"] .vitals-app .ops-table th {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+}
+
+:root[data-theme="light"] .vitals-app .ops-table td {
+  border-bottom-color: rgba(15, 23, 42, 0.07) !important;
+}
+
+:root[data-theme="light"] .vitals-app .ops-table tr:hover > td {
+  background: rgba(15, 23, 42, 0.03) !important;
+}
+
+:root[data-theme="light"] .vitals-app .ops-rank {
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .vitals-app .ops-rank meter::-webkit-meter-bar {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .vitals-app .ops-status.completed {
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+  border-color: rgba(22, 163, 74, 0.28);
+}
+
+:root[data-theme="light"] .vitals-app .ops-status.failed {
+  background: rgba(220, 38, 38, 0.1);
+  color: #b91c1c;
+  border-color: rgba(220, 38, 38, 0.28);
+}
+
+:root[data-theme="light"] .vitals-app .ops-status.cancelled {
+  background: rgba(217, 119, 6, 0.12);
+  color: #b45309;
+  border-color: rgba(217, 119, 6, 0.3);
+}
+
+:root[data-theme="light"] .vitals-app .ops-request-detail {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .ops-quickstart-card {
+  background: linear-gradient(180deg, rgba(8, 145, 178, 0.05) 0%, #ffffff 100%);
+  border-color: rgba(8, 145, 178, 0.25);
+  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] .ops-quickstart-badge {
+  background: rgba(22, 163, 74, 0.1);
+  border-color: rgba(22, 163, 74, 0.28);
+  color: #15803d;
+}
+
+:root[data-theme="light"] .ops-upstream-pill {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+:root[data-theme="light"] .ops-quickstart-body h3 {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .ops-steps-box,
+:root[data-theme="light"] .ops-code-row {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .ops-step-item {
+  color: #334155;
+}
+
+:root[data-theme="light"] .ops-step-tag {
+  background: rgba(8, 145, 178, 0.1);
+  border-color: rgba(8, 145, 178, 0.28);
+  color: #0e7490;
+}
+
+:root[data-theme="light"] .ops-code-row code,
+:root[data-theme="light"] .vitals-app .proxy-card code {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, 0.1);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .worth-pill.is-cpu { background: rgba(37, 99, 235, 0.11); color: #1d4ed8; }
+:root[data-theme="light"] .worth-pill.is-model { background: rgba(217, 119, 6, 0.12); color: #b45309; }
+:root[data-theme="light"] .worth-pill.is-token { background: rgba(124, 58, 237, 0.11); color: #6d28d9; }
+:root[data-theme="light"] .worth-pill.is-storage { background: rgba(8, 145, 178, 0.11); color: #0e7490; }
