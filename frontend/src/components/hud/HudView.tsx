@@ -205,7 +205,15 @@ export function HudView({
     {
       key: "gpu",
       label: "GPU",
-      sub: hw.gpu_available ? hw.gpu_name : "N/A",
+      sub: hw.gpu_available
+        ? [
+            hw.gpu_temperature_c !== null ? `${hw.gpu_temperature_c.toFixed(0)}°C` : null,
+            hw.gpu_power_w !== null ? `${hw.gpu_power_w.toFixed(0)}W` : null,
+            hw.gpu_name,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "N/A",
       val: hw.gpu_available ? hw.gpu_usage : 0,
       available: hw.gpu_available,
       values: hwTail.map((p) => p.gpu_usage ?? 0),

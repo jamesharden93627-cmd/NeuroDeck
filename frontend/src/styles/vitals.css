@@ -4169,3 +4169,302 @@ html, body {
     grid-column: span 1;
   }
 }
+
+
+/* ==========================================================================
+   Cost & Savings Panel (#3) + Hardware Disk IO Card (#5)
+   ========================================================================== */
+.cost-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  border-radius: 14px;
+}
+
+.cost-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cost-panel-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cost-panel-title-wrap h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--v-ink);
+}
+
+.cost-range-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--v-border);
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+  color: var(--v-ink-2);
+}
+
+.cost-panel-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cost-settings-btn {
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--v-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.cost-settings-btn:hover,
+.cost-settings-btn.is-active {
+  background: var(--v-card-hi);
+  border-color: var(--v-border-hover);
+  color: var(--v-ink);
+}
+
+.cost-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cost-kpi-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.cost-kpi-tile span {
+  font-size: 10.5px;
+  color: var(--v-ink-3);
+}
+
+.cost-kpi-tile strong {
+  font-family: var(--v-font-mono);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--v-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cost-kpi-tile.is-cache strong {
+  color: #4ade80;
+}
+
+.cost-kpi-tile.is-local strong {
+  color: #22d3ee;
+}
+
+.cost-kpi-tile small {
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+  color: var(--v-ink-2);
+}
+
+.cost-provider-strip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cost-provider-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 11px;
+  color: var(--v-ink-2);
+}
+
+.cost-provider-chip strong {
+  font-family: var(--v-font-mono);
+  color: var(--v-ink);
+}
+
+.cost-provider-chip strong.is-local,
+.cost-provider-chip em.is-local {
+  color: #22d3ee;
+}
+
+.cost-provider-chip em {
+  font-style: normal;
+  color: #4ade80;
+  font-size: 10px;
+}
+
+.cost-settings-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--v-border);
+}
+
+.cost-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.cost-settings-grid label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cost-settings-grid label span {
+  font-size: 10.5px;
+  color: var(--v-ink-2);
+}
+
+.cost-settings-grid input {
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card);
+  color: var(--v-ink);
+  font-family: var(--v-font-mono);
+  font-size: 12px;
+}
+
+.cost-defaults-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cost-defaults-preview span {
+  font-size: 10.5px;
+  color: var(--v-ink-3);
+}
+
+.cost-defaults-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cost-defaults-tags code {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+  color: var(--v-ink-2);
+}
+
+.cost-settings-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.cost-save-note {
+  font-size: 11px;
+  color: var(--v-cyan);
+}
+
+.cost-footnote {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--v-ink-3);
+}
+
+/* Hardware Disk IO Card */
+.hw-disk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  border-radius: 14px;
+}
+
+.hw-disk-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hw-disk-readouts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.hw-disk-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid var(--v-border);
+  font-family: var(--v-font-mono);
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+}
+
+.hw-disk-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.hw-disk-pill.is-read i {
+  background: #06b6d4;
+}
+
+.hw-disk-pill.is-write i {
+  background: #f59e0b;
+}
+
+.hw-disk-pill strong {
+  color: var(--v-ink);
+  font-size: 13px;
+}
+
+.hw-disk-svg {
+  width: 100%;
+  height: 92px;
+  display: block;
+}
+
+@media (max-width: 760px) {
+  .cost-kpi-row,
+  .cost-settings-grid {
+    grid-template-columns: 1fr;
+  }
+}

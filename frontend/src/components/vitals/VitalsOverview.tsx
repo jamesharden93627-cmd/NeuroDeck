@@ -4,6 +4,7 @@ import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, Tr
 import { formatCompact, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
 import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
+import { CostSummaryPanel } from "./CostSummaryPanel";
 import { HostGaugesCard } from "./HostGaugesCard";
 import { VitalsCard } from "./VitalsCard";
 import { VitalsInspector } from "./VitalsInspector";
@@ -274,6 +275,9 @@ export function VitalsOverview({
             onClick={() => setSelectedCard("volume")}
           />
         </div>
+
+        {/* API 等价费用与缓存/本地省钱估算 */}
+        <CostSummaryPanel range={range} />
 
         {/* Worth a Look 动态流，带分类过滤与点击联动 */}
         <WorthALook

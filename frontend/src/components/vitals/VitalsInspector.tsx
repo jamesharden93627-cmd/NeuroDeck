@@ -399,12 +399,24 @@ export function VitalsInspector({
       {
         label: isZh ? "核心工作温度" : "GPU Temperature",
         value: hw.gpu_temperature_c !== null ? `${hw.gpu_temperature_c}°C` : "N/A",
-        sub: isZh ? "散热风扇转速稳定" : "Thermals stable",
+        sub:
+          hw.gpu_hotspot_c != null
+            ? isZh
+              ? `热点 ${hw.gpu_hotspot_c}°C`
+              : `Hotspot ${hw.gpu_hotspot_c}°C`
+            : isZh
+              ? "散热传感器"
+              : "Thermal sensor",
       },
       {
         label: isZh ? "实时运行功耗" : "Power Draw",
         value: hw.gpu_power_w !== null ? `${hw.gpu_power_w} W` : "N/A",
-        sub: isZh ? "板载功耗传感器" : "Board power draw",
+        sub:
+          hw.gpu_clock_mhz != null && hw.gpu_clock_mhz > 0
+            ? `${hw.gpu_clock_mhz.toFixed(0)} MHz${hw.gpu_fan_percent !== null ? ` · 风扇 ${hw.gpu_fan_percent.toFixed(0)}%` : ""}`
+            : isZh
+              ? "板载功耗传感器"
+              : "Board power draw",
       },
     ];
 

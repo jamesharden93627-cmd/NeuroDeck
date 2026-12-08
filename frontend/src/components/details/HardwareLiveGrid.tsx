@@ -112,14 +112,21 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
   ];
 
   const tempVal = hardware.gpu_temperature_c;
+  const hotspotVal = hardware.gpu_hotspot_c ?? null;
   const tempTone = tempVal !== null ? (tempVal >= 85 ? "danger" : tempVal >= 75 ? "warn" : "normal") : "normal";
   const freeVramGb = Math.max(0, hardware.vram_total_gb - hardware.vram_used_gb);
   const freeRamGb = Math.max(0, hardware.ram_total_gb - hardware.ram_used_gb);
+  const diskRead = hardware.disk_read_mb_s ?? 0;
+  const diskWrite = hardware.disk_write_mb_s ?? 0;
 
-  // 智能传感器条：仅展示有真实读数的硬件传感器；AMD/Intel 无温度功耗时自动补齐核心、可用显存与可用内存
+  // 智能传感器条：真实展示 NVIDIA / AMD ADL2 传感器与核心主机指标
   const sensorItems: Array<{ label: string; value: string; tone?: "normal" | "warn" | "danger" }> = [];
   if (tempVal !== null) {
-    sensorItems.push({ label: isZh ? "GPU 温度" : "GPU Temp", value: `${tempVal.toFixed(0)}°C`, tone: tempTone });
+    sensorItems.push({
+      label: hotspotVal !== null ? (isZh ? `GPU 温度 (热点 ${hotspotVal.toFixed(0)}°C)` : `GPU Temp (Hot ${hotspotVal.toFixed(0)}°C)`) : isZh ? "GPU 温度" : "GPU Temp",
+      value: `${tempVal.toFixed(0)}°C`,
+      tone: tempTone,
+    });
   }
   if (hardware.gpu_power_w !== null) {
     sensorItems.push({ label: isZh ? "实时功耗" : "Board Power", value: `${hardware.gpu_power_w.toFixed(0)} W` });
@@ -159,9 +166,31 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
     value: formatDuration(hardware.uptime_seconds, i18n.resolvedLanguage),
   });
 
+  // 磁盘读/写实时波形数据
+  const diskReadSeries = tail.map((p) => p.disk_read_mb_s ?? 0);
+  const diskWriteSeries = tail.map((p) => p.disk_write_mb_s ?? 0);
+  const safeRead = diskReadSeries.length >= 2 ? diskReadSeries : [diskRead, diskRead];
+  const safeWrite = diskWriteSeries.length >= 2 ? diskWriteSeries : [diskWrite, diskWrite];
+  const diskCeiling = Math.max(20, Math.ceil((Math.max(diskRead, diskWrite, ...safeRead, ...safeWrite, 1) * 1.2) / 10) * 10);
+  const diskW = 840;
+  const diskH = 92;
+  const buildDiskPath = (series: number[]) =>
+    series
+      .map((v, i) => {
+        const x = (i / Math.max(1, series.length - 1)) * diskW;
+        const y = 8 + (1 - Math.min(1, v / diskCeiling)) * (diskH - 16);
+        return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
+      })
+      .join(" ");
+  const readLineD = buildDiskPath(safeRead);
+  const writeLineD = buildDiskPath(safeWrite);
+  const readAreaD = `${readLineD} L ${diskW} ${diskH} L 0 ${diskH} Z`;
+  const diskPeakRead = Math.max(diskRead, ...safeRead);
+  const diskPeakWrite = Math.max(diskWrite, ...safeWrite);
+
   return (
     <section className="hw-live-shell" aria-label={isZh ? "硬件实时遥测" : "Hardware Live Telemetry"}>
-      {/* 顶部紧凑传感器条：只展示真实有读数的传感器，拒绝一排空横杠 */}
+      {/* 顶部紧凑传感器条：只展示真实有读数的传感器 */}
       <div className="hw-sensor-strip">
         {sensorItems.map((item) => (
           <div className="hw-sensor-item" key={item.label}>
@@ -184,6 +213,55 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
           />
         ))}
       </div>
+
+      {/* 磁盘读/写实时吞吐卡：加载 16G~26G 本地大模型权重时一眼看清 NVMe 读取瓶颈 */}
+      <article className="hw-disk-card" aria-label={isZh ? "磁盘实时读写吞吐" : "Disk IO Throughput"}>
+        <div className="hw-disk-head">
+          <div className="hw-taskmgr-title-group">
+            <span className="hw-taskmgr-title">
+              <span className="hw-taskmgr-dot" style={{ backgroundColor: "#06b6d4" }} />
+              {isZh ? "存储磁盘吞吐 · DISK I/O" : "STORAGE THROUGHPUT · DISK I/O"}
+            </span>
+            <small className="hw-taskmgr-sub">
+              {isZh
+                ? `近期峰值：读取 ${diskPeakRead.toFixed(1)} MB/s · 写入 ${diskPeakWrite.toFixed(1)} MB/s（加载本地大模型权重时可观察读取速率）`
+                : `Recent Peak: Read ${diskPeakRead.toFixed(1)} MB/s · Write ${diskPeakWrite.toFixed(1)} MB/s`}
+            </small>
+          </div>
+          <div className="hw-disk-readouts">
+            <span className="hw-disk-pill is-read">
+              <i />
+              {isZh ? "读取" : "R"} <strong>{diskRead.toFixed(1)}</strong> MB/s
+            </span>
+            <span className="hw-disk-pill is-write">
+              <i />
+              {isZh ? "写入" : "W"} <strong>{diskWrite.toFixed(1)}</strong> MB/s
+            </span>
+          </div>
+        </div>
+
+        <div className="hw-taskmgr-canvas">
+          <svg viewBox={`0 0 ${diskW} ${diskH}`} preserveAspectRatio="none" className="hw-disk-svg" role="img" aria-label="Disk Read Write MB/s">
+            <defs>
+              <linearGradient id={`hw-disk-read-${uid}`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.24" />
+                <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.01" />
+              </linearGradient>
+            </defs>
+            {[0.25, 0.5, 0.75].map((r) => (
+              <line key={r} x1={0} y1={r * diskH} x2={diskW} y2={r * diskH} stroke="rgba(255,255,255,0.05)" />
+            ))}
+            <path d={readAreaD} fill={`url(#hw-disk-read-${uid})`} />
+            <path d={readLineD} fill="none" stroke="#06b6d4" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+            <path d={writeLineD} fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <div className="hw-taskmgr-axis">
+            <span>{formatAxisTime(tail[0]?.timestamp)}</span>
+            <span>{diskCeiling} MB/s</span>
+            <span>{formatAxisTime(tail[tail.length - 1]?.timestamp)}</span>
+          </div>
+        </div>
+      </article>
     </section>
   );
 }

@@ -38,8 +38,12 @@ export interface HardwareSnapshot {
   vram_used_gb: number;
   vram_total_gb: number;
   gpu_temperature_c: number | null;
+  gpu_hotspot_c?: number | null;
   gpu_power_w: number | null;
   gpu_fan_percent: number | null;
+  gpu_clock_mhz?: number | null;
+  disk_read_mb_s?: number;
+  disk_write_mb_s?: number;
   uptime_seconds: number;
 }
 
@@ -55,6 +59,8 @@ export interface TrendPoint {
   gpu_temperature_c?: number | null;
   ram_usage: number;
   vram_usage: number;
+  disk_read_mb_s?: number;
+  disk_write_mb_s?: number;
 }
 
 export interface TokenVolumeBucket {
@@ -189,5 +195,58 @@ export interface OllamaProxyTestResult {
   lan_url: string | null;
   upstream_url: string;
   detail: string | null;
+}
+
+export interface ModelRate {
+  input_per_m: number;
+  cached_per_m: number;
+  output_per_m: number;
+  label: string;
+}
+
+export interface PricingConfig {
+  usd_to_cny: number;
+  local_reference: ModelRate;
+  overrides: Record<string, ModelRate>;
+}
+
+export interface PricingSettingsResponse {
+  config: PricingConfig;
+  defaults: Array<ModelRate & { pattern: string }>;
+}
+
+export interface CostProviderBreakdown {
+  provider: string;
+  api_equivalent_usd: number;
+  cache_saved_usd: number;
+  local_saved_usd: number;
+  tokens: number;
+}
+
+export interface CostAnalyticsResponse {
+  range: TimeRange;
+  updated_at: string;
+  is_estimate: boolean;
+  usd_to_cny: number;
+  summary: {
+    api_equivalent_usd: number;
+    cache_saved_usd: number;
+    local_saved_usd: number;
+    total_saved_usd: number;
+    uncached_equivalent_usd: number;
+  };
+  providers: CostProviderBreakdown[];
+  models: Array<{
+    provider: string;
+    model: string;
+    runtime_kind: "cloud" | "local";
+    tokens: number;
+    api_equivalent_usd: number;
+    cache_saved_usd: number;
+    local_saved_usd: number;
+    matched_rule: string;
+    rate: ModelRate;
+  }>;
+  local_reference: ModelRate;
 }
 

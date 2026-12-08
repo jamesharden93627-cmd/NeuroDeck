@@ -1,9 +1,12 @@
 import type {
+  CostAnalyticsResponse,
   OllamaModelsResponse,
   OllamaProxyStatus,
   OllamaProxyTestResult,
   OllamaRequestRecord,
   OverviewSnapshot,
+  PricingConfig,
+  PricingSettingsResponse,
   TimeRange,
   TokenActivityPoint,
   TokenVolumeBucket,
@@ -133,6 +136,35 @@ export async function testOllamaProxy(): Promise<OllamaProxyTestResult> {
   });
   if (!response.ok) throw new Error(`Proxy test failed: ${response.status}`);
   return response.json() as Promise<OllamaProxyTestResult>;
+}
+
+/** 功能：获取基于公开 API 单价的费用估算、缓存节省与本地替代节省。 */
+export async function fetchCostAnalytics(
+  range: TimeRange,
+  signal?: AbortSignal,
+): Promise<CostAnalyticsResponse> {
+  return fetchJson(`/api/analytics/cost?range=${encodeURIComponent(range)}`, signal);
+}
+
+/** 功能：读取本地定价配置与内置公开单价表。 */
+export async function fetchPricingSettings(
+  signal?: AbortSignal,
+): Promise<PricingSettingsResponse> {
+  return fetchJson("/api/settings/pricing", signal);
+}
+
+/** 功能：保存用户自定义汇率与本地参考单价到 data/pricing.json。 */
+export async function savePricingSettings(
+  config: PricingConfig,
+): Promise<{ ok: boolean; config: PricingConfig }> {
+  const response = await fetch("/api/settings/pricing", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(config),
+    signal: AbortSignal.timeout(6_000),
+  });
+  if (!response.ok) throw new Error(`Save pricing failed: ${response.status}`);
+  return response.json() as Promise<{ ok: boolean; config: PricingConfig }>;
 }
 
 export function realtimeUrl(): string {
