@@ -474,6 +474,45 @@
   stroke: rgba(15, 23, 42, 0.09);
 }
 
+:root[data-theme="light"] .codex-insight-tooltip {
+  background: rgba(255, 255, 255, 0.97);
+  border-color: rgba(15, 23, 42, 0.14);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  color: #334155;
+}
+
+:root[data-theme="light"] .codex-tooltip-head {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .codex-tooltip-head strong,
+:root[data-theme="light"] .codex-tooltip-head b,
+:root[data-theme="light"] .codex-tooltip-row b,
+:root[data-theme="light"] .codex-legend-val,
+:root[data-theme="light"] .codex-heat-summary strong {
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .codex-tooltip-head span,
+:root[data-theme="light"] .codex-tooltip-row span,
+:root[data-theme="light"] .codex-tooltip-row em,
+:root[data-theme="light"] .codex-tooltip-meta,
+:root[data-theme="light"] .codex-heat-step em {
+  color: #475569;
+}
+
+:root[data-theme="light"] .codex-composition-chart g.is-hovered .codex-bar-hit {
+  fill: rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .codex-heatmap .codex-heat-cell.is-hovered {
+  stroke: #0f172a;
+}
+
+:root[data-theme="light"] .codex-heat-footer {
+  border-top-color: rgba(15, 23, 42, 0.08);
+}
+
 :root[data-theme="light"] .codex-svg-scroll,
 :root[data-theme="light"] .ledger-ranking,
 :root[data-theme="light"] .ledger-session-scroll {

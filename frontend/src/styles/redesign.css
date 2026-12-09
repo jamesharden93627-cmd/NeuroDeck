@@ -508,9 +508,9 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 8px 18px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   color: var(--muted-bright);
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .codex-chart-legend span {
@@ -519,12 +519,28 @@ body {
   gap: 6px;
 }
 
+.codex-legend-val {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-legend-pct {
+  color: var(--muted);
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
 .codex-chart-legend i,
 .codex-heat-legend i {
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 2px;
+  flex-shrink: 0;
 }
 
 .codex-svg-scroll {
@@ -532,6 +548,109 @@ body {
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: #2f2a55 transparent;
+}
+
+.codex-insight-chart-wrap {
+  position: relative;
+}
+
+.codex-insight-tooltip {
+  position: absolute;
+  top: 6px;
+  transform: translateX(-50%);
+  z-index: 12;
+  pointer-events: none;
+  min-width: 220px;
+  max-width: 340px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: rgba(15, 18, 26, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  font-size: 11px;
+}
+
+.codex-tooltip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 6px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.codex-tooltip-head strong {
+  color: #f8fafc;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.codex-tooltip-head span {
+  color: #94a3b8;
+  font-size: 10.5px;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.codex-tooltip-head b {
+  color: #f8fafc;
+  font-weight: 700;
+}
+
+.codex-tooltip-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.codex-tooltip-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  font-size: 10.5px;
+}
+
+.codex-tooltip-row span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #cbd5e1;
+}
+
+.codex-tooltip-row i {
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.codex-tooltip-row b {
+  color: #f8fafc;
+  font-family: var(--mono);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.codex-tooltip-row em {
+  color: #94a3b8;
+  font-style: normal;
+  font-weight: 400;
+}
+
+.codex-tooltip-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #94a3b8;
+  font-family: var(--mono);
+  font-size: 10.5px;
 }
 
 .codex-composition-chart,
@@ -558,20 +677,92 @@ body {
   text-anchor: middle;
 }
 
+.codex-composition-chart .codex-bar-hit {
+  fill: transparent;
+  cursor: pointer;
+  transition: fill 0.12s ease;
+}
+
+.codex-composition-chart g.is-hovered .codex-bar-hit {
+  fill: rgba(148, 163, 184, 0.08);
+}
+
+.codex-composition-chart .codex-bar-value {
+  text-anchor: middle;
+  fill: var(--muted-bright);
+  font: 600 9.5px var(--mono);
+  pointer-events: none;
+}
+
+.codex-composition-chart .codex-bar-value.is-active {
+  fill: var(--ink);
+}
+
+.codex-heatmap .codex-heat-cell {
+  cursor: pointer;
+  stroke: transparent;
+  stroke-width: 1.5;
+  transition: stroke 0.1s ease, filter 0.1s ease;
+}
+
+.codex-heatmap .codex-heat-cell.is-hovered {
+  stroke: rgba(248, 250, 252, 0.85);
+  filter: brightness(1.15);
+}
+
 .codex-composition-chart g:focus,
 .codex-heatmap rect:focus {
   outline: none;
-  filter: brightness(1.35);
+  filter: brightness(1.25);
+}
+
+.codex-heat-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.08);
+}
+
+.codex-heat-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-family: var(--mono);
+}
+
+.codex-heat-summary strong {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .codex-heat-legend {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 5px;
-  margin-top: 3px;
+  gap: 8px;
   color: var(--muted);
-  font-size: 8px;
+  font-size: 10px;
+  font-family: var(--mono);
+}
+
+.codex-heat-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.codex-heat-step em {
+  font-style: normal;
+  color: var(--muted-bright);
+  font-variant-numeric: tabular-nums;
 }
 
 .codex-insight-empty {
