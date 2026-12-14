@@ -43,7 +43,11 @@ function OperationsQuickStart({ proxyStatus }: { proxyStatus: OllamaProxyStatus 
           <strong>{t("operations.proxyListening")}</strong>
         </div>
         <span className="ops-upstream-pill">
-          {lanUrl ? `${lanUrl} / :11435 → :11434` : t("operations.proxyTarget")}
+          {lanUrl
+            ? `${lanUrl} / :11435 → ${proxyStatus?.upstream_url?.replace(/^https?:\/\/[^:]+/, "") || ":11436"}`
+            : proxyStatus?.upstream_url
+              ? `11435 → ${proxyStatus.upstream_url}`
+              : t("operations.proxyTarget")}
         </span>
       </div>
       <div className="ops-quickstart-body">

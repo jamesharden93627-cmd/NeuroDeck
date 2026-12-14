@@ -17,6 +17,8 @@ $dashboardUrl = "http://127.0.0.1:5188"
 $healthUrl = "$dashboardUrl/api/health"
 $ollamaProxyUrl = "http://127.0.0.1:11435"
 $ollamaProxyHealthUrl = "$ollamaProxyUrl/_neurodeck/health"
+$llamaProxyUrl = "http://127.0.0.1:11437"
+$llamaProxyHealthUrl = "$llamaProxyUrl/_neurodeck/health"
 
 function Test-NeuroDeckHealth {
     try {
@@ -38,13 +40,24 @@ function Test-OllamaProxyHealth {
     }
 }
 
+function Test-LlamaProxyHealth {
+    try {
+        $result = Invoke-RestMethod -Uri $llamaProxyHealthUrl -TimeoutSec 1
+        return $result.status -eq "ok"
+    }
+    catch {
+        return $false
+    }
+}
+
 function Test-NeuroDeckReady {
-    return (Test-NeuroDeckHealth) -and (Test-OllamaProxyHealth)
+    return (Test-NeuroDeckHealth) -and (Test-OllamaProxyHealth) -and (Test-LlamaProxyHealth)
 }
 
 if (Test-NeuroDeckReady) {
     Write-Host "NeuroDeck is already running: $dashboardUrl"
     Write-Host "Ollama proxy is already running: $ollamaProxyUrl -> http://127.0.0.1:11434"
+    Write-Host "llama.cpp proxy is already running: $llamaProxyUrl -> http://127.0.0.1:11436"
     if (-not $NoBrowser) {
         try {
             Start-Process -FilePath $dashboardUrl
@@ -134,6 +147,7 @@ if (-not $ready) {
 
 Write-Host "NeuroDeck started: $dashboardUrl"
 Write-Host "Ollama proxy started: $ollamaProxyUrl -> http://127.0.0.1:11434"
+Write-Host "llama.cpp proxy started: $llamaProxyUrl -> http://127.0.0.1:11436"
 Write-Host "To stop it, double-click stop-neurodeck.cmd"
 if (-not $NoBrowser) {
     try {

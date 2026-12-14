@@ -282,7 +282,143 @@ export function OllamaDetail({ snapshot, history, tokenActivity, range, activity
       </div>
 
       {/* 本地模型清单、一键卸载显存与代理端到端探活 */}
-      <OllamaModelsPanel proxyStatus={proxyStatus} refreshSignal={`${ollama.model}-${ollama.status}-${ollama.context_size}`} />
+      <OllamaModelsPanel provider="ollama" proxyStatus={proxyStatus} refreshSignal={`${ollama.model}-${ollama.status}-${ollama.context_size}`} />
+    </>
+  );
+}
+
+/** 功能：展示 llama.cpp 实时推理驾驶舱、Router 模型管理、范围 Token 账本与代理请求流（与 Ollama 完整对齐）。 */
+export function LlamaDetail({ snapshot, history, tokenActivity, range, activityLoading, onNavigate }: DetailProps) {
+  const { t, i18n } = useTranslation();
+  const [feedTab, setFeedTab] = useState<"requests" | "signals">("requests");
+  const llama = snapshot.llama ?? {
+    provider: "llama",
+    online: false,
+    model: "Unavailable",
+    status: "offline",
+    total_tokens: 0,
+    input_tokens: 0,
+    output_tokens: 0,
+    cached_tokens: 0,
+    reasoning_tokens: 0,
+    tokens_per_second: 0,
+    last_tokens_per_second: 0,
+    context_used: 0,
+    context_size: 0,
+    sessions_today: 0,
+    completed_requests_today: 0,
+    previous_day_tokens: 0,
+    live_output_tokens: 0,
+    inflight_requests: 0,
+    metric_precision: "exact",
+    detail: null,
+  };
+  const rangeTotal = getRangeTokenTotal(llama, range);
+  const rangeUsage = getRangeUsage(llama, range);
+  const rangeLabel = range === "24H" ? t("common.today") : range;
+  const isStreaming = llama.metric_precision === "estimated" && llama.inflight_requests > 0;
+  const signals = snapshot.recent_signals.filter((signal) => signal.source === "LLAMA");
+  const isChinese = i18n.resolvedLanguage?.startsWith("zh");
+  const detail = llama.detail ?? (isChinese ? (llama.online ? "llama.cpp 在线待命" : "无法获取 llama.cpp 状态") : "llama.cpp unavailable");
+
+  const refreshKey = `${llama.completed_requests_today ?? 0}-${llama.inflight_requests}-${llama.total_tokens}`;
+  const { requests, proxyStatus, loading: reqLoading, error: reqError } = useOllamaRequests(refreshKey, 25, "llama");
+
+  return (
+    <>
+      <DetailHero
+        eyebrow={isChinese ? "LLAMA.CPP 本地推理引擎" : "LLAMA.CPP LOCAL ENGINE"}
+        title={llama.model}
+        detail={detail}
+        online={llama.online}
+        status={llama.status}
+        onNavigate={onNavigate}
+        badge={isStreaming ? <span className="badge-inference-active">STREAMING · {llama.inflight_requests}</span> : null}
+      >
+        <div className={`proxy-card${isStreaming ? " is-streaming" : ""}`} aria-live="polite">
+          <span className="eyeline">{isChinese ? `${rangeLabel} 累计 Token` : `${rangeLabel} Token Volume`}</span>
+          <strong title={`${rangeTotal.toLocaleString()} Token`}>
+            {formatCompact(rangeTotal)} <small style={{ fontWeight: 500, opacity: 0.75 }}>Tokens</small>
+          </strong>
+          <small>
+            {isChinese
+              ? `${rangeLabel} 共 ${rangeUsage.interactions} 次请求 · 精确计量 ${rangeUsage.exact_completions}`
+              : `${rangeUsage.interactions} requests · ${rangeUsage.exact_completions} exact`}
+          </small>
+        </div>
+      </DetailHero>
+
+      <OllamaCockpit
+        snapshot={snapshot}
+        history={history}
+        requests={requests}
+        proxyStatus={proxyStatus}
+        range={range}
+        provider="llama"
+        onNavigate={onNavigate}
+      />
+
+      <MetricGrid items={[
+        {
+          label: isChinese ? `${rangeLabel} 累计 Token` : `${rangeLabel} Total Tokens`,
+          value: formatCompact(rangeTotal),
+          exactValue: rangeTotal,
+          detail: t("details.ollama.rangeExact", { range: rangeLabel }),
+        },
+        {
+          label: t("details.ollama.inputTokens"),
+          value: formatCompact(rangeUsage.input_tokens),
+          exactValue: rangeUsage.input_tokens,
+          detail: t("details.ollama.rangeExact", { range: rangeLabel }),
+        },
+        {
+          label: `${t("details.ollama.outputTokens")}${isStreaming ? " ~" : ""}`,
+          value: `${isStreaming ? "~" : ""}${formatCompact(rangeUsage.output_tokens)}`,
+          exactValue: rangeUsage.output_tokens,
+          detail: isStreaming ? t("details.ollama.liveCalibrates", { count: llama.live_output_tokens }) : t("details.ollama.proxyExact"),
+          estimated: isStreaming,
+        },
+        {
+          label: t("details.ollama.requestsRange", { range: rangeLabel }),
+          value: String(rangeUsage.interactions),
+          detail: t("details.ollama.trackedProxyCounts", { count: rangeUsage.exact_completions }),
+        },
+      ]} />
+
+      <div className="detail-content-grid">
+        <TokenChart mode="llama" activity={tokenActivity} range={range} loading={activityLoading} ollamaSpeed={llama.tokens_per_second} endTimestamp={snapshot.timestamp} startTimestamp={snapshot.range_starts?.[range]} />
+        <div className="ollama-feed-column">
+          <div className="ollama-feed-tabs" role="tablist" aria-label={isChinese ? "llama.cpp 明细视图切换" : "llama.cpp feed switcher"}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedTab === "requests"}
+              className={`ollama-feed-tab${feedTab === "requests" ? " is-active" : ""}`}
+              onClick={() => setFeedTab("requests")}
+            >
+              {isChinese ? "代理请求流" : "Proxy Requests"}
+              <span>{requests.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedTab === "signals"}
+              className={`ollama-feed-tab${feedTab === "signals" ? " is-active" : ""}`}
+              onClick={() => setFeedTab("signals")}
+            >
+              {isChinese ? "引擎信号" : "Engine Signals"}
+              <span>{signals.length}</span>
+            </button>
+          </div>
+          {feedTab === "requests" ? (
+            <OllamaRequestsTable requests={requests} loading={reqLoading} error={reqError} onNavigate={onNavigate} />
+          ) : (
+            <SignalsTable signals={signals} />
+          )}
+        </div>
+      </div>
+
+      <OllamaModelsPanel provider="llama" proxyStatus={proxyStatus} refreshSignal={`${llama.model}-${llama.status}-${llama.context_size}`} />
     </>
   );
 }

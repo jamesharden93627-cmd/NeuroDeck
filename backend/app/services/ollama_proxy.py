@@ -42,6 +42,9 @@ class _UsageCapture:
         self.failed = False
         self._input_tokens: int | None = None
         self._output_tokens: int | None = None
+        self._prompt_eval_duration_ns: int | None = None
+        self._eval_duration_ns: int | None = None
+        self._total_duration_ns: int | None = None
         self._model: str | None = None
 
     def feed(self, chunk: bytes) -> int:
@@ -106,6 +109,7 @@ class _UsageCapture:
         self.done = (
             self.done
             or payload.get("done") is True
+            or payload.get("stop") is True
             or (isinstance(choices, list) and any(isinstance(item, dict) and item.get("finish_reason") is not None for item in choices))
             or msg_type in {"message_stop", "message_delta"}
             or payload.get("stop_reason") is not None
@@ -113,6 +117,34 @@ class _UsageCapture:
         if "prompt_eval_count" in payload or "eval_count" in payload:
             self.metrics = payload
             return 0
+
+        # llama.cpp (llama-server) 原生与 OpenAI 兼容响应中的 timings 精准耗时与计数：
+        timings = payload.get("timings")
+        if isinstance(timings, dict):
+            prompt_n = timings.get("prompt_n")
+            predicted_n = timings.get("predicted_n")
+            if isinstance(prompt_n, (int, float)) and not isinstance(prompt_n, bool) and prompt_n >= 0:
+                self._input_tokens = int(prompt_n)
+            if isinstance(predicted_n, (int, float)) and not isinstance(predicted_n, bool) and predicted_n >= 0:
+                self._output_tokens = int(predicted_n)
+            prompt_ms = timings.get("prompt_ms")
+            predicted_ms = timings.get("predicted_ms")
+            if isinstance(prompt_ms, (int, float)) and not isinstance(prompt_ms, bool) and prompt_ms >= 0:
+                self._prompt_eval_duration_ns = int(round(prompt_ms * 1_000_000))
+            if isinstance(predicted_ms, (int, float)) and not isinstance(predicted_ms, bool) and predicted_ms >= 0:
+                self._eval_duration_ns = int(round(predicted_ms * 1_000_000))
+            elif (
+                self._output_tokens
+                and isinstance(timings.get("predicted_per_second"), (int, float))
+                and not isinstance(timings.get("predicted_per_second"), bool)
+                and timings["predicted_per_second"] > 0
+            ):
+                self._eval_duration_ns = int(round((self._output_tokens / timings["predicted_per_second"]) * 1_000_000_000))
+            if self._prompt_eval_duration_ns is not None or self._eval_duration_ns is not None:
+                self._total_duration_ns = (self._prompt_eval_duration_ns or 0) + (self._eval_duration_ns or 0)
+            if payload.get("model"):
+                self._model = str(payload.get("model"))
+            self._update_compat_metrics()
 
         # OpenAI 与 Anthropic 兼容响应 usage 提取：
         usage = payload.get("usage")
@@ -149,11 +181,18 @@ class _UsageCapture:
 
     def _update_compat_metrics(self) -> None:
         if self._input_tokens is not None or self._output_tokens is not None:
-            self.metrics = {
+            metrics: dict[str, Any] = {
                 "model": self._model,
                 "prompt_eval_count": self._input_tokens or 0,
                 "eval_count": self._output_tokens or 0,
             }
+            if self._prompt_eval_duration_ns is not None:
+                metrics["prompt_eval_duration"] = self._prompt_eval_duration_ns
+            if self._eval_duration_ns is not None:
+                metrics["eval_duration"] = self._eval_duration_ns
+            if self._total_duration_ns is not None:
+                metrics["total_duration"] = self._total_duration_ns
+            self.metrics = metrics
 
     @staticmethod
     def _count_output_fragments(payload: dict[str, Any]) -> int:
@@ -164,9 +203,11 @@ class _UsageCapture:
         """
 
         fragments: list[Any] = [payload.get("response"), payload.get("thinking")]
+        if isinstance(payload.get("content"), str):
+            fragments.append(payload.get("content"))
         message = payload.get("message")
         if isinstance(message, dict):
-            fragments.extend([message.get("content"), message.get("thinking")])
+            fragments.extend([message.get("content"), message.get("thinking"), message.get("reasoning_content")])
         choices = payload.get("choices")
         if isinstance(choices, list):
             for choice in choices:
@@ -174,11 +215,11 @@ class _UsageCapture:
                     continue
                 delta = choice.get("delta")
                 if isinstance(delta, dict):
-                    fragments.extend([delta.get("content"), delta.get("reasoning")])
+                    fragments.extend([delta.get("content"), delta.get("reasoning"), delta.get("reasoning_content")])
         # Anthropic content_block_delta
         delta = payload.get("delta")
         if isinstance(delta, dict):
-            fragments.extend([delta.get("text"), delta.get("thinking"), delta.get("content"), delta.get("reasoning")])
+            fragments.extend([delta.get("text"), delta.get("thinking"), delta.get("content"), delta.get("reasoning"), delta.get("reasoning_content")])
         content_block = payload.get("content_block")
         if isinstance(content_block, dict):
             fragments.extend([content_block.get("text")])
@@ -198,6 +239,7 @@ class OllamaProxy:
         upstream_base_url: str,
         repository: HistoryRepository,
         live_tracker: OllamaLiveTracker,
+        provider: str = "ollama",
     ) -> None:
         self._client = httpx.AsyncClient(
             base_url=upstream_base_url,
@@ -206,6 +248,7 @@ class OllamaProxy:
         )
         self._repository = repository
         self._live_tracker = live_tracker
+        self._provider = provider
         self._pending_records: set[asyncio.Task[None]] = set()
 
     async def close(self) -> None:
@@ -220,7 +263,12 @@ class OllamaProxy:
 
         async def save() -> None:
             try:
-                await asyncio.to_thread(self._repository.save_ollama_usage, event)
+                save_fn = (
+                    self._repository.save_llama_usage
+                    if self._provider == "llama"
+                    else self._repository.save_ollama_usage
+                )
+                await asyncio.to_thread(save_fn, event)
             except Exception as exc:
                 logging.getLogger("neurodeck").error("代理记录写入失败: %s", type(exc).__name__)
         task = asyncio.create_task(save())
@@ -245,7 +293,14 @@ class OllamaProxy:
         request_id = uuid4().hex
         clean_path = path.split("?")[0].strip("/").lower()
         tracked = request.method == "POST" and clean_path in {
-            "api/chat", "api/generate", "v1/chat/completions", "v1/completions", "v1/messages",
+            "api/chat",
+            "api/generate",
+            "completion",
+            "infill",
+            "v1/chat/completions",
+            "v1/completions",
+            "v1/messages",
+            "v1/responses",
         }
         # 实时性：上游首字节可能要等待模型加载或 prompt eval，必须在等待前登记请求。
         if tracked:

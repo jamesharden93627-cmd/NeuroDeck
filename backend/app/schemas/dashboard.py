@@ -85,10 +85,12 @@ class TrendPoint(BaseModel):
 
     timestamp: datetime = Field(default_factory=utc_now)
     ollama_tokens: int = 0
+    llama_tokens: int = 0
     codex_tokens: int = 0
     antigravity_tokens: int = 0
     claude_code_tokens: int = 0
     ollama_tokens_per_second: float = 0.0
+    llama_tokens_per_second: float = 0.0
     cpu_usage: float = 0.0
     gpu_usage: float = 0.0
     gpu_temperature_c: float | None = None
@@ -183,6 +185,7 @@ class TokenVolumeBucket(BaseModel):
 
     timestamp: datetime
     ollama_tokens: int = 0
+    llama_tokens: int = 0
     codex_tokens: int = 0
     antigravity_tokens: int = 0
     claude_code_tokens: int = 0
@@ -193,6 +196,7 @@ class TokenActivityPoint(BaseModel):
 
     timestamp: datetime
     ollama_tokens: int = 0
+    llama_tokens: int = 0
     codex_tokens: int = 0
     antigravity_tokens: int = 0
     claude_code_tokens: int = 0
@@ -258,6 +262,9 @@ class OverviewSnapshot(BaseModel):
     mode: str = "live"
     range_starts: dict[str, datetime] = Field(default_factory=calendar_range_starts)
     ollama: ProviderSnapshot
+    llama: ProviderSnapshot = Field(
+        default_factory=lambda: ProviderSnapshot(provider="llama", online=False, status="offline")
+    )
     codex: ProviderSnapshot
     antigravity: ProviderSnapshot = Field(
         default_factory=lambda: ProviderSnapshot(provider="antigravity", online=False, status="offline")
@@ -282,6 +289,9 @@ class RealtimeUpdate(BaseModel):
     mode: str = "live"
     range_starts: dict[str, datetime] = Field(default_factory=calendar_range_starts)
     ollama: ProviderSnapshot
+    llama: ProviderSnapshot = Field(
+        default_factory=lambda: ProviderSnapshot(provider="llama", online=False, status="offline")
+    )
     codex: ProviderSnapshot
     antigravity: ProviderSnapshot = Field(
         default_factory=lambda: ProviderSnapshot(provider="antigravity", online=False, status="offline")
@@ -308,6 +318,7 @@ class RealtimeUpdate(BaseModel):
             mode=snapshot.mode,
             range_starts=snapshot.range_starts,
             ollama=snapshot.ollama,
+            llama=snapshot.llama,
             codex=snapshot.codex,
             antigravity=snapshot.antigravity,
             claude_code=snapshot.claude_code,

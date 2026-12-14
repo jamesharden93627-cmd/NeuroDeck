@@ -7,7 +7,7 @@ import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
 import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
 
 interface VitalsInspectorProps {
-  selectedKey: "antigravity" | "codex" | "ollama" | "claude_code" | "gpu" | "host" | "volume" | string;
+  selectedKey: "antigravity" | "codex" | "ollama" | "llama" | "claude_code" | "gpu" | "host" | "volume" | string;
   snapshot: OverviewSnapshot;
   range: TimeRange;
   history: TrendPoint[];
@@ -374,6 +374,108 @@ export function VitalsInspector({
     }
 
     waveformValues = history.map((p) => p.ollama_tokens ?? 0);
+  } else if (selectedKey === "llama") {
+    tintColor = "#10b981";
+    targetView = "llama";
+    const llama = snapshot.llama ?? snapshot.ollama;
+    const total = getRangeTokenTotal(llama, range);
+    const usage = getRangeUsage(llama, range);
+    const isLive = llama.tokens_per_second > 0 || llama.inflight_requests > 0;
+
+    title = isZh ? "llama.cpp 本地推理引擎" : "llama.cpp Local Engine";
+    subtitle = `${llama.model || (isZh ? "llama-server 模型" : "llama-server Model")} · ${llama.online ? (isLive ? (isZh ? "推理中" : "Streaming") : (isZh ? "在线待命" : "Ready")) : (isZh ? "未启动" : "Offline")}`;
+    icon = <ModelIcon style={{ color: "#10b981" }} />;
+    targetAction = isZh ? "进入 llama.cpp 驾驶舱" : "Open llama.cpp Cockpit";
+    sessionHeadTitle = isZh ? "推理服务活动" : "Inference Activity";
+
+    stats = [
+      {
+        label: isZh ? `${range} 累计 Token` : `${range} Total Tokens`,
+        value: formatCompact(total),
+        sub: isZh
+          ? `输入 ${formatCompact(usage.input_tokens)} · 输出 ${formatCompact(usage.output_tokens)}`
+          : `In ${formatCompact(usage.input_tokens)} · Out ${formatCompact(usage.output_tokens)}`,
+      },
+      {
+        label: isZh ? "实时生成速度" : "Live Speed",
+        value: isLive
+          ? `${llama.metric_precision === "estimated" ? "~" : ""}${llama.tokens_per_second.toFixed(1)} T/s`
+          : isZh
+            ? "空闲待命"
+            : "Idle",
+        sub:
+          llama.last_tokens_per_second > 0
+            ? isZh
+              ? `上次 ${llama.last_tokens_per_second.toFixed(1)} T/s`
+              : `Last ${llama.last_tokens_per_second.toFixed(1)} T/s`
+            : isZh
+              ? "代理端口 :11437"
+              : "Proxy :11437",
+      },
+      {
+        label: isZh ? "上下文窗口占用" : "Context Usage",
+        value: llama.context_size > 0 ? `${formatPercent(llama.context_used, llama.context_size).toFixed(0)}%` : "—",
+        sub: llama.context_size > 0 ? `${llama.context_used.toLocaleString()} / ${llama.context_size.toLocaleString()}` : isZh ? "未加载上下文" : "No active context",
+      },
+      {
+        label: isZh ? `${range} 代理请求` : `${range} Requests`,
+        value: String(usage.interactions),
+        sub:
+          llama.inflight_requests > 0
+            ? isZh
+              ? `进行中: ${llama.inflight_requests}`
+              : `${llama.inflight_requests} in-flight`
+            : isZh
+              ? `精确计量: ${usage.exact_completions}`
+              : `Exact: ${usage.exact_completions}`,
+      },
+    ];
+
+    const tokenBreakdownSum = usage.input_tokens + usage.output_tokens;
+    if (tokenBreakdownSum > 0) {
+      breakdownTitle = isZh ? `${range} Token 构成分布` : `${range} Token Breakdown`;
+      breakdownTotalStr = `${formatCompact(total)} Tokens`;
+      slices = [
+        {
+          label: isZh ? "输入 Token" : "Input Tokens",
+          amount: usage.input_tokens,
+          formattedAmount: usage.input_tokens.toLocaleString(),
+          percent: Math.round((usage.input_tokens / tokenBreakdownSum) * 100),
+          color: "#3b82f6",
+        },
+        {
+          label: isZh ? "输出 Token" : "Output Tokens",
+          amount: usage.output_tokens,
+          formattedAmount: usage.output_tokens.toLocaleString(),
+          percent: Math.round((usage.output_tokens / tokenBreakdownSum) * 100),
+          color: "#10b981",
+        },
+      ];
+    } else {
+      const ctxUsed = llama.context_used;
+      const ctxRemaining = Math.max(0, llama.context_size - llama.context_used);
+      const ctxTotal = llama.context_size || 1;
+      breakdownTitle = isZh ? "上下文窗口分布" : "Context Window Breakdown";
+      breakdownTotalStr = `${llama.context_size.toLocaleString()} Tokens`;
+      slices = [
+        {
+          label: isZh ? "已占用上下文" : "Used Context",
+          amount: ctxUsed,
+          formattedAmount: ctxUsed.toLocaleString(),
+          percent: Math.round((ctxUsed / ctxTotal) * 100),
+          color: "#10b981",
+        },
+        {
+          label: isZh ? "可用上下文余量" : "Available Space",
+          amount: ctxRemaining,
+          formattedAmount: ctxRemaining.toLocaleString(),
+          percent: Math.round((ctxRemaining / ctxTotal) * 100),
+          color: "#2a2b34",
+        },
+      ];
+    }
+
+    waveformValues = history.map((p) => p.llama_tokens ?? 0);
   } else if (selectedKey === "gpu") {
     tintColor = "var(--v-pink)";
     targetView = "hardware";

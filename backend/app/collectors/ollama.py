@@ -76,8 +76,6 @@ class OllamaCollector(BaseCollector[ProviderSnapshot]):
         active = models[0]
         model_name = str(active.get("name") or active.get("model") or "Unknown model")
         model_capacity, quantization = await self._load_model_details(model_name)
-        # 口径：/api/ps 的 context_length 是当前加载实例的运行时限制；
-        # /api/show 仅作为旧版 Ollama 缺少该字段时的模型容量回退。
         runtime_context = active.get("context_length")
         context_size = (
             int(runtime_context)
@@ -126,7 +124,6 @@ class OllamaCollector(BaseCollector[ProviderSnapshot]):
             sessions_today=usage.requests_today,
             completed_requests_today=usage.completed_requests_today,
             previous_day_tokens=usage.previous_day_tokens,
-            # 处理：在途输出同时计入所有包含今天的范围，完成后由精确记录校准。
             tokens_7d=usage.tokens_7d + live_tokens,
             tokens_30d=usage.tokens_30d + live_tokens,
             range_usage={
@@ -195,6 +192,9 @@ class OllamaCollector(BaseCollector[ProviderSnapshot]):
         except (httpx.HTTPError, ValueError) as exc:
             return {
                 "online": False,
+                "backend": "ollama",
+                "router_mode": False,
+                "can_unload": True,
                 "models": [],
                 "loaded_count": 0,
                 "total_size_gb": 0.0,
@@ -243,10 +243,10 @@ class OllamaCollector(BaseCollector[ProviderSnapshot]):
                     "size_vram_gb": vram_gb,
                     "context_length": int(runtime_ctx) if isinstance(runtime_ctx, (int, float)) else 0,
                     "expires_at": (running or {}).get("expires_at"),
+                    "can_unload": True,
                 }
             )
 
-        # 兼容：/api/ps 中可能出现不在 /api/tags 里的临时运行模型
         for name, running in running_by_name.items():
             if name in seen:
                 continue
@@ -267,12 +267,16 @@ class OllamaCollector(BaseCollector[ProviderSnapshot]):
                     "size_vram_gb": vram_gb,
                     "context_length": int(runtime_ctx) if isinstance(runtime_ctx, (int, float)) else 0,
                     "expires_at": running.get("expires_at"),
+                    "can_unload": True,
                 }
             )
 
         merged.sort(key=lambda m: (not bool(m["loaded"]), -float(m["size_vram_gb"]), -float(m["size_gb"]), str(m["name"])))
         return {
             "online": True,
+            "backend": "ollama",
+            "router_mode": False,
+            "can_unload": True,
             "models": merged,
             "loaded_count": sum(1 for m in merged if m["loaded"]),
             "total_size_gb": round(total_size_gb, 2),

@@ -11,6 +11,7 @@ from app.collectors.antigravity import AntigravityCollector
 from app.collectors.claude_code import ClaudeCodeCollector
 from app.collectors.codex import CodexCollector
 from app.collectors.hardware import HardwareCollector
+from app.collectors.llama import LlamaCollector
 from app.collectors.ollama import OllamaCollector
 from app.db.history import HistoryRange, HistoryRepository
 from app.schemas.dashboard import (
@@ -30,6 +31,7 @@ class DashboardService:
         ollama: OllamaCollector,
         codex: CodexCollector,
         hardware: HardwareCollector,
+        llama: LlamaCollector | None = None,
         antigravity: AntigravityCollector | None = None,
         claude_code: ClaudeCodeCollector | None = None,
         history_repository: HistoryRepository | None = None,
@@ -37,6 +39,7 @@ class DashboardService:
         log_collector_interval_seconds: float = 4.0,
     ) -> None:
         self._ollama = ollama
+        self._llama = llama
         self._codex = codex
         self._hardware = hardware
         self._antigravity = antigravity
@@ -123,6 +126,8 @@ class DashboardService:
         """释放持久客户端与底层硬件句柄资源。"""
 
         await self._ollama.close()
+        if self._llama is not None:
+            await self._llama.close()
         if hasattr(self._hardware, "close"):
             self._hardware.close()
 
@@ -140,6 +145,10 @@ class DashboardService:
             self._ollama.collect(),
             self._hardware.collect(),
         ]
+        llama_idx: int | None = None
+        if self._llama is not None:
+            llama_idx = len(coros)
+            coros.append(self._llama.collect())
         codex_idx: int | None = None
         ag_idx: int | None = None
         cc_idx: int | None = None
@@ -159,6 +168,11 @@ class DashboardService:
             results[1]
             if isinstance(results[1], HardwareSnapshot)
             else HardwareSnapshot()
+        )
+        llama = (
+            self._provider_or_offline("llama", results[llama_idx])
+            if llama_idx is not None
+            else ProviderSnapshot(provider="llama", online=False, status="offline")
         )
         if should_refresh_logs and codex_idx is not None:
             codex = self._provider_or_offline("codex", results[codex_idx])
@@ -188,13 +202,15 @@ class DashboardService:
         self._collector_healthy = not any(isinstance(result, Exception) for result in results)
 
         previous = self._latest
-        new_signals = self._record_signals(previous, ollama, codex, hardware, antigravity, claude_code)
+        new_signals = self._record_signals(previous, ollama, codex, hardware, antigravity, claude_code, llama)
         point = TrendPoint(
             ollama_tokens=ollama.total_tokens,
+            llama_tokens=llama.total_tokens,
             codex_tokens=codex.total_tokens,
             antigravity_tokens=antigravity.total_tokens,
             claude_code_tokens=claude_code.total_tokens,
             ollama_tokens_per_second=ollama.tokens_per_second,
+            llama_tokens_per_second=llama.tokens_per_second,
             cpu_usage=hardware.cpu_usage,
             gpu_usage=hardware.gpu_usage,
             gpu_temperature_c=hardware.gpu_temperature_c,
@@ -247,6 +263,7 @@ class DashboardService:
         self._latest = OverviewSnapshot(
             timestamp=datetime.now(timezone.utc),
             ollama=ollama,
+            llama=llama,
             codex=codex,
             antigravity=antigravity,
             claude_code=claude_code,
@@ -309,6 +326,7 @@ class DashboardService:
         hardware: HardwareSnapshot,
         antigravity: ProviderSnapshot | None = None,
         claude_code: ProviderSnapshot | None = None,
+        llama: ProviderSnapshot | None = None,
     ) -> list[SignalEvent]:
         """只记录状态变化和阈值事件，避免每秒产生无意义噪音。"""
 
@@ -349,6 +367,15 @@ class DashboardService:
                         "CLAUDE_CODE",
                         "CONNECTED",
                         claude_code.model,
+                        "ok",
+                    )
+                )
+            if llama is not None and llama.online:
+                created.append(
+                    self._push_signal(
+                        "LLAMA",
+                        "CONNECTED",
+                        llama.model,
                         "ok",
                     )
                 )
@@ -411,6 +438,31 @@ class DashboardService:
             elif antigravity.total_tokens < previous.antigravity.total_tokens:
                 created.append(
                     self._push_signal("ANTIGRAVITY", "DAILY COUNTER RESET", "Local day boundary")
+                )
+        if llama is not None and hasattr(previous, "llama"):
+            if previous.llama.online != llama.online:
+                created.append(
+                    self._push_signal(
+                        "LLAMA",
+                        "CONNECTED" if llama.online else "DISCONNECTED",
+                        llama.model,
+                        "ok" if llama.online else "warn",
+                    )
+                )
+            if previous.llama.model != llama.model:
+                created.append(self._push_signal("LLAMA", "MODEL CHANGED", llama.model))
+            if llama.completed_requests_today > previous.llama.completed_requests_today:
+                previous_exact_output = max(
+                    0,
+                    previous.llama.output_tokens - previous.llama.live_output_tokens,
+                )
+                completion_delta = max(0, llama.output_tokens - previous_exact_output)
+                created.append(
+                    self._push_signal(
+                        "LLAMA",
+                        "INFERENCE COMPLETE",
+                        f"+{completion_delta:,} tokens · {llama.last_tokens_per_second:.1f} t/s",
+                    )
                 )
         if hardware.gpu_available and hardware.gpu_usage >= 90 > previous.hardware.gpu_usage:
             created.append(

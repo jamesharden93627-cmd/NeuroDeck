@@ -62,6 +62,7 @@ export function VitalsHeader({
     { id: "overview", label: t("nav.overview"), icon: <OverviewIcon /> },
     { id: "operations", label: t("nav.operations"), icon: <AnalyticsIcon /> },
     { id: "ollama", label: "Ollama", icon: <ModelIcon /> },
+    { id: "llama", label: "llama.cpp", icon: <ModelIcon /> },
     { id: "codex", label: "Codex", icon: <CodeIcon /> },
     { id: "antigravity", label: "Antigravity", icon: <AntigravityIcon /> },
     { id: "claude_code", label: "Claude Code", icon: <ClaudeIcon /> },

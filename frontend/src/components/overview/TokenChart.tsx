@@ -14,7 +14,7 @@ interface TokenChartProps {
   ollamaSpeed: number;
   endTimestamp: string;
   startTimestamp?: string;
-  mode?: "overview" | "ollama" | "codex" | "antigravity" | "claude_code";
+  mode?: "overview" | "ollama" | "llama" | "codex" | "antigravity" | "claude_code";
 }
 
 const timeFormatter = new Intl.DateTimeFormat(undefined, {
@@ -108,11 +108,13 @@ export function TokenChart({
 
     const detailSelect = mode === "ollama"
       ? (point: TokenActivityPoint) => point.ollama_tokens
-      : mode === "codex"
-        ? (point: TokenActivityPoint) => point.codex_tokens
-        : mode === "claude_code"
-          ? (point: TokenActivityPoint) => point.claude_code_tokens ?? 0
-          : (point: TokenActivityPoint) => point.antigravity_tokens ?? 0;
+      : mode === "llama"
+        ? (point: TokenActivityPoint) => point.llama_tokens ?? 0
+        : mode === "codex"
+          ? (point: TokenActivityPoint) => point.codex_tokens
+          : mode === "claude_code"
+            ? (point: TokenActivityPoint) => point.claude_code_tokens ?? 0
+            : (point: TokenActivityPoint) => point.antigravity_tokens ?? 0;
 
     const detailValues = mode === "overview" ? [] : safe.map(detailSelect);
     const detailMin = detailValues.length ? Math.min(...detailValues) : 0;
@@ -142,13 +144,15 @@ export function TokenChart({
     const bucketValues = buckets.map((b) =>
       mode === "ollama"
         ? b.ollama_tokens
-        : mode === "codex"
-          ? b.codex_tokens
-          : mode === "antigravity"
-            ? (b.antigravity_tokens ?? 0)
-            : mode === "claude_code"
-              ? (b.claude_code_tokens ?? 0)
-              : b.ollama_tokens + b.codex_tokens + (b.antigravity_tokens ?? 0) + (b.claude_code_tokens ?? 0),
+        : mode === "llama"
+          ? (b.llama_tokens ?? 0)
+          : mode === "codex"
+            ? b.codex_tokens
+            : mode === "antigravity"
+              ? (b.antigravity_tokens ?? 0)
+              : mode === "claude_code"
+                ? (b.claude_code_tokens ?? 0)
+                : b.ollama_tokens + (b.llama_tokens ?? 0) + b.codex_tokens + (b.antigravity_tokens ?? 0) + (b.claude_code_tokens ?? 0),
     );
     const barCeiling = niceTokenCeiling(Math.max(0, ...bucketValues));
     const barSlotW = buckets.length > 0 ? width / buckets.length : width;
@@ -187,6 +191,7 @@ export function TokenChart({
       startTime,
       pointCount: safe.length,
       recorded: recordedTokenTotals(safe),
+      recordedLlama: safe.at(-1)?.llama_tokens,
       recordedClaudeCode: safe.at(-1)?.claude_code_tokens,
       recordedAt: safe.at(-1)?.timestamp,
     };
@@ -199,22 +204,24 @@ export function TokenChart({
   );
 
   const ollamaTotal = chart.recorded?.ollama;
+  const llamaTotal = chart.recorded ? (chart.recordedLlama ?? 0) : undefined;
   const codexTotal = chart.recorded?.codex;
   const antigravityTotal = chart.recorded?.antigravity;
   const claudeCodeTotal = chart.recorded ? (chart.recordedClaudeCode ?? 0) : undefined;
   const total = chart.recorded
-    ? chart.recorded.ollama + chart.recorded.codex + (chart.recorded.antigravity ?? 0) + (claudeCodeTotal ?? 0)
+    ? chart.recorded.ollama + (llamaTotal ?? 0) + chart.recorded.codex + (chart.recorded.antigravity ?? 0) + (claudeCodeTotal ?? 0)
     : undefined;
   const displayTotal = (value: number | undefined) => value === undefined ? "—" : formatCompact(value);
   const rangeLabel = range === "24H" ? t("common.today") : range;
   const isOverview = mode === "overview";
   const isOllama = mode === "ollama";
+  const isLlama = mode === "llama";
   const isCodex = mode === "codex";
   const isAntigravity = mode === "antigravity";
   const isClaudeCode = mode === "claude_code";
-  const providerName = isOllama ? "OLLAMA" : isCodex ? "CODEX" : isClaudeCode ? "CLAUDE CODE" : "ANTIGRAVITY";
-  const providerTotal = isOllama ? ollamaTotal : isCodex ? codexTotal : isClaudeCode ? claudeCodeTotal : antigravityTotal;
-  const providerLabel = isOllama ? "Ollama" : isCodex ? "Codex" : isClaudeCode ? "Claude Code" : "Antigravity";
+  const providerName = isOllama ? "OLLAMA" : isLlama ? "LLAMA.CPP" : isCodex ? "CODEX" : isClaudeCode ? "CLAUDE CODE" : "ANTIGRAVITY";
+  const providerTotal = isOllama ? ollamaTotal : isLlama ? llamaTotal : isCodex ? codexTotal : isClaudeCode ? claudeCodeTotal : antigravityTotal;
+  const providerLabel = isOllama ? "Ollama" : isLlama ? "llama.cpp" : isCodex ? "Codex" : isClaudeCode ? "Claude Code" : "Antigravity";
   const heading = isOverview
     ? t("chart.tokenActivity")
     : t("chart.providerActivity", { provider: providerLabel });
@@ -237,9 +244,9 @@ export function TokenChart({
         [t("chart.antigravityTotal", { defaultValue: "Antigravity Total" }), displayTotal(antigravityTotal)],
         [t("chart.liveThroughput"), `${ollamaSpeed.toFixed(1)} T/S`],
       ]
-    : isOllama
+    : isOllama || isLlama
       ? [
-          [t("chart.ollamaTokens"), displayTotal(providerTotal)],
+          [isLlama ? (isZh ? "llama.cpp Token" : "llama.cpp Tokens") : t("chart.ollamaTokens"), displayTotal(providerTotal)],
           [t("chart.timeRange"), rangeLabel],
           [t("chart.dataPoints"), String(chart.pointCount)],
           [t("chart.liveThroughput"), `${ollamaSpeed.toFixed(1)} T/S`],

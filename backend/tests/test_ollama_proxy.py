@@ -87,3 +87,40 @@ def test_stream_capture_counts_anthropic_fragments_and_usage() -> None:
     assert event.prompt_tokens == 100
     assert event.completion_tokens == 25
 
+
+def test_stream_capture_reads_llamacpp_timings_and_reasoning_content() -> None:
+    """llama-server OpenAI 流式响应应识别 reasoning_content 并通过 timings 精确计算 tok/s。"""
+
+    capture = _UsageCapture()
+    d1 = capture.feed(
+        b'data: {"model":"Qwen4-35B-A3B-Uncensored","choices":[{"delta":{"reasoning_content":"Think"}}]}\n\n'
+        b'data: {"model":"Qwen4-35B-A3B-Uncensored","choices":[{"delta":{"content":"Answer"}}]}\n\n'
+    )
+    d2 = capture.feed(
+        b'data: {"model":"Qwen4-35B-A3B-Uncensored","choices":[{"delta":{},"finish_reason":"stop"}],'
+        b'"usage":{"prompt_tokens":120,"completion_tokens":40},'
+        b'"timings":{"prompt_n":120,"prompt_ms":250.0,"predicted_n":40,"predicted_ms":500.0,"predicted_per_second":80.0}}\n\n'
+        b'data: [DONE]\n\n'
+    )
+    capture.finish()
+
+    assert d1 == 2
+    assert d2 == 0
+    assert capture.done is True
+
+    event = OllamaProxy._build_event(
+        capture.metrics,
+        request_id="req-llama",
+        endpoint="/v1/chat/completions",
+        requested_model="fallback",
+    )
+    assert event is not None
+    assert event.model == "Qwen4-35B-A3B-Uncensored"
+    assert event.prompt_tokens == 120
+    assert event.completion_tokens == 40
+    assert event.prompt_eval_duration_ns == 250_000_000
+    assert event.eval_duration_ns == 500_000_000
+    assert event.total_duration_ns == 750_000_000
+    assert event.tokens_per_second == 80.0
+
+

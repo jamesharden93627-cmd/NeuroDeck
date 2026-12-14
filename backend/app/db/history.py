@@ -72,10 +72,12 @@ class HistoryRepository:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     timestamp TEXT NOT NULL,
                     ollama_tokens INTEGER NOT NULL,
+                    llama_tokens INTEGER NOT NULL DEFAULT 0,
                     codex_tokens INTEGER NOT NULL,
                     antigravity_tokens INTEGER NOT NULL DEFAULT 0,
                     claude_code_tokens INTEGER NOT NULL DEFAULT 0,
                     ollama_tokens_per_second REAL NOT NULL,
+                    llama_tokens_per_second REAL NOT NULL DEFAULT 0,
                     cpu_usage REAL NOT NULL,
                     gpu_usage REAL NOT NULL,
                     gpu_temperature_c REAL,
@@ -117,6 +119,26 @@ class HistoryRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_ollama_usage_timestamp
                     ON ollama_usage_events(timestamp);
+
+                CREATE TABLE IF NOT EXISTS llama_usage_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    request_id TEXT NOT NULL UNIQUE,
+                    endpoint TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    prompt_tokens INTEGER NOT NULL,
+                    completion_tokens INTEGER NOT NULL,
+                    total_duration_ns INTEGER NOT NULL,
+                    prompt_eval_duration_ns INTEGER NOT NULL,
+                    eval_duration_ns INTEGER NOT NULL,
+                    tokens_per_second REAL NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'completed',
+                    http_status INTEGER,
+                    metric_precision TEXT NOT NULL DEFAULT 'exact',
+                    error_type TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_llama_usage_timestamp
+                    ON llama_usage_events(timestamp);
 
                 CREATE TABLE IF NOT EXISTS codex_usage_events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -216,7 +238,15 @@ class HistoryRepository:
             connection.execute(
                 "ALTER TABLE trend_points ADD COLUMN disk_write_mb_s REAL NOT NULL DEFAULT 0"
             )
-        connection.execute("PRAGMA user_version = 6")
+        if "llama_tokens" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN llama_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        if "llama_tokens_per_second" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN llama_tokens_per_second REAL NOT NULL DEFAULT 0"
+            )
+        connection.execute("PRAGMA user_version = 7")
 
     def _migrate_codex_usage(self, connection: sqlite3.Connection) -> None:
         """非破坏补充匿名工作区与活动快照字段，并在升级前保留在线备份。"""
@@ -267,19 +297,21 @@ class HistoryRepository:
             connection.execute(
                 """
                 INSERT INTO trend_points (
-                    timestamp, ollama_tokens, codex_tokens, antigravity_tokens,
-                    claude_code_tokens, ollama_tokens_per_second, cpu_usage, gpu_usage,
-                    gpu_temperature_c, ram_usage, vram_usage,
+                    timestamp, ollama_tokens, llama_tokens, codex_tokens, antigravity_tokens,
+                    claude_code_tokens, ollama_tokens_per_second, llama_tokens_per_second,
+                    cpu_usage, gpu_usage, gpu_temperature_c, ram_usage, vram_usage,
                     disk_read_mb_s, disk_write_mb_s
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     self._serialize_time(point.timestamp),
                     point.ollama_tokens,
+                    point.llama_tokens,
                     point.codex_tokens,
                     point.antigravity_tokens,
                     point.claude_code_tokens,
                     point.ollama_tokens_per_second,
+                    point.llama_tokens_per_second,
                     point.cpu_usage,
                     point.gpu_usage,
                     point.gpu_temperature_c,
@@ -329,10 +361,12 @@ class HistoryRepository:
                 SELECT
                     MAX(CASE WHEN row_number = 1 THEN timestamp END) AS timestamp,
                     MAX(CASE WHEN row_number = 1 THEN ollama_tokens END) AS ollama_tokens,
+                    MAX(CASE WHEN row_number = 1 THEN llama_tokens END) AS llama_tokens,
                     MAX(CASE WHEN row_number = 1 THEN codex_tokens END) AS codex_tokens,
                     MAX(CASE WHEN row_number = 1 THEN antigravity_tokens END) AS antigravity_tokens,
                     MAX(CASE WHEN row_number = 1 THEN claude_code_tokens END) AS claude_code_tokens,
                     AVG(ollama_tokens_per_second) AS ollama_tokens_per_second,
+                    AVG(llama_tokens_per_second) AS llama_tokens_per_second,
                     AVG(cpu_usage) AS cpu_usage,
                     AVG(gpu_usage) AS gpu_usage,
                     AVG(gpu_temperature_c) AS gpu_temperature_c,
@@ -351,10 +385,12 @@ class HistoryRepository:
             TrendPoint(
                 timestamp=row["timestamp"],
                 ollama_tokens=row["ollama_tokens"],
+                llama_tokens=int(row["llama_tokens"] or 0),
                 codex_tokens=row["codex_tokens"],
                 antigravity_tokens=int(row["antigravity_tokens"] or 0),
                 claude_code_tokens=int(row["claude_code_tokens"] or 0),
                 ollama_tokens_per_second=round(row["ollama_tokens_per_second"], 2),
+                llama_tokens_per_second=round(float(row["llama_tokens_per_second"] or 0.0), 2),
                 cpu_usage=round(row["cpu_usage"], 2),
                 gpu_usage=round(row["gpu_usage"], 2),
                 gpu_temperature_c=(
@@ -386,12 +422,20 @@ class HistoryRepository:
         return [SignalEvent(**dict(row)) for row in rows]
 
     def save_ollama_usage(self, event: OllamaUsageEvent) -> None:
-        """保存代理响应的数值统计，明确排除请求和响应正文。"""
+        """保存 Ollama 代理响应的数值统计，明确排除请求和响应正文。"""
 
+        self._save_proxy_usage("ollama_usage_events", event)
+
+    def save_llama_usage(self, event: OllamaUsageEvent) -> None:
+        """保存 llama.cpp 代理响应的数值统计，明确排除请求和响应正文。"""
+
+        self._save_proxy_usage("llama_usage_events", event)
+
+    def _save_proxy_usage(self, table: str, event: OllamaUsageEvent) -> None:
         with self._connect() as connection:
             connection.execute(
-                """
-                INSERT OR IGNORE INTO ollama_usage_events (
+                f"""
+                INSERT OR IGNORE INTO {table} (
                     timestamp, request_id, endpoint, model,
                     prompt_tokens, completion_tokens, total_duration_ns,
                     prompt_eval_duration_ns, eval_duration_ns, tokens_per_second,
@@ -937,6 +981,15 @@ class HistoryRepository:
                 """,
                 (start_text, end_text),
             ).fetchall()
+            llama_rows = connection.execute(
+                """
+                SELECT timestamp, prompt_tokens + completion_tokens AS tokens
+                FROM llama_usage_events
+                WHERE timestamp >= ? AND timestamp <= ?
+                    AND status = 'completed' AND metric_precision = 'exact'
+                """,
+                (start_text, end_text),
+            ).fetchall()
             antigravity_rows = connection.execute(
                 """
                 SELECT timestamp, total_tokens AS tokens
@@ -964,12 +1017,13 @@ class HistoryRepository:
         for provider, rows in (
             ("codex", codex_rows),
             ("ollama", ollama_rows),
+            ("llama", llama_rows),
             ("antigravity", antigravity_rows),
             ("claude_code", claude_code_rows),
         ):
             for row in rows:
                 bucket = bucket_start(row["timestamp"])
-                values = totals.setdefault(bucket, {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
+                values = totals.setdefault(bucket, {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
                 values[provider] += int(row["tokens"])
 
         cursor = start.astimezone()
@@ -984,11 +1038,12 @@ class HistoryRepository:
 
         buckets: list[TokenVolumeBucket] = []
         while cursor <= end_bucket:
-            values = totals.get(cursor, {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
+            values = totals.get(cursor, {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
             buckets.append(
                 TokenVolumeBucket(
                     timestamp=cursor.astimezone(timezone.utc),
                     ollama_tokens=values["ollama"],
+                    llama_tokens=values["llama"],
                     codex_tokens=values["codex"],
                     antigravity_tokens=values["antigravity"],
                     claude_code_tokens=values["claude_code"],
@@ -1030,6 +1085,15 @@ class HistoryRepository:
                 """,
                 (start_text, end_text),
             ).fetchall()
+            llama_rows = connection.execute(
+                """
+                SELECT timestamp, prompt_tokens + completion_tokens AS tokens
+                FROM llama_usage_events
+                WHERE timestamp >= ? AND timestamp <= ?
+                    AND status = 'completed' AND metric_precision = 'exact'
+                """,
+                (start_text, end_text),
+            ).fetchall()
             antigravity_rows = connection.execute(
                 """
                 SELECT timestamp, total_tokens AS tokens
@@ -1051,6 +1115,7 @@ class HistoryRepository:
         for provider, rows in (
             ("codex", codex_rows),
             ("ollama", ollama_rows),
+            ("llama", llama_rows),
             ("antigravity", antigravity_rows),
             ("claude_code", claude_code_rows),
         ):
@@ -1062,13 +1127,14 @@ class HistoryRepository:
                 )
                 values = increments.setdefault(
                     bucket_index,
-                    {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
+                    {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
                 )
                 values[provider] += int(row["tokens"])
 
         elapsed_seconds = max(0.0, (now - start).total_seconds())
         last_bucket = int(elapsed_seconds // bucket_seconds)
         ollama_total = 0
+        llama_total = 0
         codex_total = 0
         antigravity_total = 0
         claude_code_total = 0
@@ -1076,6 +1142,7 @@ class HistoryRepository:
             TokenActivityPoint(
                 timestamp=start,
                 ollama_tokens=0,
+                llama_tokens=0,
                 codex_tokens=0,
                 antigravity_tokens=0,
                 claude_code_tokens=0,
@@ -1084,9 +1151,10 @@ class HistoryRepository:
         for bucket_index in range(last_bucket + 1):
             values = increments.get(
                 bucket_index,
-                {"ollama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
+                {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
             )
             ollama_total += values["ollama"]
+            llama_total += values["llama"]
             codex_total += values["codex"]
             antigravity_total += values["antigravity"]
             claude_code_total += values["claude_code"]
@@ -1098,6 +1166,7 @@ class HistoryRepository:
                 TokenActivityPoint(
                     timestamp=bucket_end,
                     ollama_tokens=ollama_total,
+                    llama_tokens=llama_total,
                     codex_tokens=codex_total,
                     antigravity_tokens=antigravity_total,
                     claude_code_tokens=claude_code_total,
@@ -1106,6 +1175,16 @@ class HistoryRepository:
         return points
 
     def get_ollama_usage_summary(self) -> OllamaUsageSummary:
+        """按本地自然日汇总 Ollama 代理精确 token。"""
+
+        return self._get_proxy_usage_summary("ollama_usage_events")
+
+    def get_llama_usage_summary(self) -> OllamaUsageSummary:
+        """按本地自然日汇总 llama.cpp 代理精确 token。"""
+
+        return self._get_proxy_usage_summary("llama_usage_events")
+
+    def _get_proxy_usage_summary(self, table: str) -> OllamaUsageSummary:
         """按本地自然日汇总精确 token，并区分全部尝试与精确完成请求。"""
 
         # 口径：界面中的 24H 与 Codex 保持一致，代表“本地今天”；
@@ -1118,7 +1197,7 @@ class HistoryRepository:
         thirty_day_start = self._serialize_time(calendar_range_start("30D", now))
         with self._connect() as connection:
             totals = connection.execute(
-                """
+                f"""
                 SELECT
                     COALESCE(SUM(CASE WHEN timestamp >= ? AND status = 'completed'
                         AND metric_precision = 'exact'
@@ -1165,7 +1244,7 @@ class HistoryRepository:
                     COALESCE(SUM(CASE WHEN timestamp >= ? AND status = 'completed'
                         AND metric_precision = 'exact' THEN 1 ELSE 0 END), 0)
                         AS completed_requests_30d
-                FROM ollama_usage_events
+                FROM {table}
                 WHERE timestamp <= ?
                 """,
                 (
@@ -1189,9 +1268,9 @@ class HistoryRepository:
                 ),
             ).fetchone()
             latest = connection.execute(
-                """
+                f"""
                 SELECT model, prompt_tokens, tokens_per_second, timestamp
-                FROM ollama_usage_events
+                FROM {table}
                 WHERE status = 'completed' AND metric_precision = 'exact'
                     AND timestamp <= ?
                 ORDER BY timestamp DESC, id DESC
@@ -1200,7 +1279,7 @@ class HistoryRepository:
                 (self._serialize_time(now),),
             ).fetchone()
             latest_request = connection.execute(
-                """SELECT model, timestamp FROM ollama_usage_events
+                f"""SELECT model, timestamp FROM {table}
                 WHERE timestamp <= ? ORDER BY timestamp DESC, id DESC LIMIT 1""",
                 (self._serialize_time(now),),
             ).fetchone()
@@ -1246,15 +1325,25 @@ class HistoryRepository:
         )
 
     def query_ollama_requests(self, limit: int = 50) -> list[dict[str, object]]:
+        """返回 Ollama 匿名请求结果。"""
+
+        return self._query_proxy_requests("ollama_usage_events", limit)
+
+    def query_llama_requests(self, limit: int = 50) -> list[dict[str, object]]:
+        """返回 llama.cpp 匿名请求结果。"""
+
+        return self._query_proxy_requests("llama_usage_events", limit)
+
+    def _query_proxy_requests(self, table: str, limit: int = 50) -> list[dict[str, object]]:
         """返回匿名请求结果；失败和无 usage 的请求保留状态，不伪造精确用量。"""
 
         with self._connect() as connection:
             rows = connection.execute(
-                """SELECT timestamp, request_id, endpoint, model, prompt_tokens,
+                f"""SELECT timestamp, request_id, endpoint, model, prompt_tokens,
                 completion_tokens,
                 CASE WHEN eval_duration_ns > 0 THEN tokens_per_second ELSE NULL END AS tokens_per_second,
                 status, http_status,
-                metric_precision, error_type FROM ollama_usage_events
+                metric_precision, error_type FROM {table}
                 WHERE timestamp <= ?
                 ORDER BY timestamp DESC, id DESC LIMIT ?""",
                 (self._serialize_time(datetime.now(timezone.utc)), max(1, min(limit, 200))),
@@ -1307,6 +1396,9 @@ class HistoryRepository:
         connection.execute("DELETE FROM signal_events WHERE timestamp < ?", (cutoff,))
         connection.execute(
             "DELETE FROM ollama_usage_events WHERE timestamp < ?", (cutoff,)
+        )
+        connection.execute(
+            "DELETE FROM llama_usage_events WHERE timestamp < ?", (cutoff,)
         )
         connection.execute(
             "DELETE FROM codex_usage_events WHERE timestamp < ?", (cutoff,)

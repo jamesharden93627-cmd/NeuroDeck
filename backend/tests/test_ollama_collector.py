@@ -158,3 +158,115 @@ def test_list_models_merges_tags_with_ps_and_unloads() -> None:
     assert models[1]["loaded"] is False
     assert unloaded["ok"] is True
     assert captured_unload == [{"model": "qwen3.5:9b", "keep_alive": 0, "stream": False}]
+
+
+def test_llamacpp_router_collect_list_and_unload() -> None:
+    """LlamaCollector 应识别 llama-server Router，读取预设上下文与状态，并通过 /models/unload 卸载。"""
+
+    from app.collectors.llama import LlamaCollector
+
+    captured_actions: list[tuple[str, dict[str, object]]] = []
+
+    async def run() -> tuple[object, dict[str, object], dict[str, object], dict[str, object]]:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path == "/props":
+                return httpx.Response(
+                    200,
+                    json={
+                        "role": "router",
+                        "max_instances": 1,
+                        "models_autoload": True,
+                        "build_info": "b13171-88405c1af",
+                        "default_generation_settings": {"n_ctx": 0},
+                    },
+                )
+            if request.url.path == "/models":
+                return httpx.Response(
+                    200,
+                    json={
+                        "data": [
+                            {
+                                "id": "MedGemma-2-26B",
+                                "status": {
+                                    "value": "unloaded",
+                                    "args": [
+                                        "llama-server.exe",
+                                        "--ctx-size",
+                                        "32768",
+                                        "--model",
+                                        "C:\\nonexistent\\medgemma-2-26B-A4B-it-UD-Q3_K_XL.gguf",
+                                    ],
+                                },
+                                "architecture": {"input_modalities": ["text", "image"]},
+                                "context_length": 262144,
+                            },
+                            {
+                                "id": "Qwen4-35B-A3B-Uncensored",
+                                "status": {
+                                    "value": "loaded",
+                                    "args": [
+                                        "llama-server.exe",
+                                        "--ctx-size",
+                                        "65536",
+                                        "--model",
+                                        "C:\\nonexistent\\Qwen4-35B-A3B-abliterated-UD-Q3_K_XL-00001-of-00002.gguf",
+                                    ],
+                                },
+                                "architecture": {"input_modalities": ["text", "image"]},
+                                "context_length": 1048576,
+                            },
+                        ]
+                    },
+                )
+            if request.url.path in {"/models/unload", "/models/load"}:
+                import json
+
+                captured_actions.append((request.url.path, json.loads(request.content.decode())))
+                return httpx.Response(200, json={"success": True})
+            return httpx.Response(404)
+
+        collector = LlamaCollector("http://test")
+        await collector._client.aclose()
+        collector._client = httpx.AsyncClient(
+            base_url="http://test",
+            transport=httpx.MockTransport(handler),
+        )
+        try:
+            snap = await collector.collect()
+            listed = await collector.list_models()
+            unloaded = await collector.unload_model("Qwen4-35B-A3B-Uncensored")
+            loaded = await collector.load_model("MedGemma-2-26B")
+            return snap, listed, unloaded, loaded
+        finally:
+            await collector.close()
+
+    snap, listed, unloaded, loaded = asyncio.run(run())
+    assert snap.provider == "llama"
+    assert snap.online is True
+    assert snap.model == "Qwen4-35B-A3B-Uncensored"
+    assert snap.context_size == 65_536
+    assert "llama.cpp" in (snap.detail or "")
+    assert "Q3_K_XL" in (snap.detail or "")
+
+    assert listed["online"] is True
+    assert listed["backend"] == "llamacpp"
+    assert listed["router_mode"] is True
+    assert listed["can_unload"] is True
+    assert listed["loaded_count"] == 1
+    models = listed["models"]
+    assert isinstance(models, list) and len(models) == 2
+    assert models[0]["name"] == "Qwen4-35B-A3B-Uncensored"
+    assert models[0]["loaded"] is True
+    assert models[0]["context_length"] == 65_536
+    assert models[0]["quantization_level"] == "Q3_K_XL"
+    assert models[1]["name"] == "MedGemma-2-26B"
+    assert models[1]["loaded"] is False
+    assert models[1]["context_length"] == 32_768
+
+    assert unloaded["ok"] is True
+    assert loaded["ok"] is True
+    assert captured_actions == [
+        ("/models/unload", {"model": "Qwen4-35B-A3B-Uncensored"}),
+        ("/models/load", {"model": "MedGemma-2-26B"}),
+    ]
+

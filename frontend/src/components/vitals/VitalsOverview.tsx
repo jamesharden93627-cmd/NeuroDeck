@@ -32,37 +32,63 @@ export function VitalsOverview({
   const [selectedCard, setSelectedCard] = useState<string>("volume");
 
   const ol = snapshot.ollama;
+  const llama = snapshot.llama ?? {
+    provider: "llama",
+    online: false,
+    model: "",
+    status: "offline",
+    total_tokens: 0,
+    input_tokens: 0,
+    output_tokens: 0,
+    cached_tokens: 0,
+    reasoning_tokens: 0,
+    tokens_per_second: 0,
+    last_tokens_per_second: 0,
+    context_used: 0,
+    context_size: 0,
+    sessions_today: 0,
+    completed_requests_today: 0,
+    previous_day_tokens: 0,
+    live_output_tokens: 0,
+    inflight_requests: 0,
+    metric_precision: "exact",
+    detail: null,
+  };
   const codex = snapshot.codex;
   const ag = snapshot.antigravity;
   const cc = snapshot.claude_code;
   const hw = snapshot.hardware;
 
   const olTotal = getRangeTokenTotal(ol, range);
+  const llamaTotal = getRangeTokenTotal(llama, range);
   const codexTotal = getRangeTokenTotal(codex, range);
   const agTotal = getRangeTokenTotal(ag, range);
   const ccTotal = cc ? getRangeTokenTotal(cc, range) : 0;
   const overlapTotal = snapshot.token_overlap?.[range] ?? 0;
-  const combTotal = Math.max(0, olTotal + codexTotal + agTotal + ccTotal - overlapTotal);
+  const combTotal = Math.max(0, olTotal + llamaTotal + codexTotal + agTotal + ccTotal - overlapTotal);
 
   const olUsage = getRangeUsage(ol, range);
+  const llamaUsage = getRangeUsage(llama, range);
   const codexUsage = getRangeUsage(codex, range);
   const agUsage = getRangeUsage(ag, range);
   const ccUsage = cc ? getRangeUsage(cc, range) : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
 
   // 提取各指标的历史波形数据（保持与主指标一致的量纲）
   const ollamaSpark = history.map((p) => p.ollama_tokens ?? 0);
+  const llamaSpark = history.map((p) => p.llama_tokens ?? 0);
   const codexSpark = history.map((p) => p.codex_tokens ?? 0);
   const agSpark = history.map((p) => p.antigravity_tokens ?? 0);
   const ccSpark = history.map((p) => p.claude_code_tokens ?? 0);
   const vramSpark = history.map((p) => p.vram_usage ?? 0);
   const volumeSpark = history.map(
-    (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0)
+    (p) => (p.ollama_tokens ?? 0) + (p.llama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0)
   );
   const vramPct = formatPercent(hw.vram_used_gb, hw.vram_total_gb);
   const freeVramGb = Math.max(0, hw.vram_total_gb - hw.vram_used_gb);
 
   const isOllamaStreaming = ol.tokens_per_second > 0 || ol.inflight_requests > 0;
-  const isInferenceActive = isOllamaStreaming || (ag.online && ag.status === "active") || Boolean(cc?.online && cc.status === "active");
+  const isLlamaStreaming = llama.tokens_per_second > 0 || llama.inflight_requests > 0;
+  const isInferenceActive = isOllamaStreaming || isLlamaStreaming || (ag.online && ag.status === "active") || Boolean(cc?.online && cc.status === "active");
   const ccIsLocal = Boolean(cc?.detail?.toLowerCase().includes("local") || (cc?.model && cc.model.includes(":")));
 
   const ollamaDelta = isOllamaStreaming
@@ -74,6 +100,18 @@ export function VitalsOverview({
     : ol.online
       ? ol.last_tokens_per_second > 0
         ? { text: `${isZh ? "上次" : "LAST"} ${ol.last_tokens_per_second.toFixed(1)} T/s` }
+        : { text: "READY" }
+      : { text: "OFFLINE" };
+
+  const llamaDelta = isLlamaStreaming
+    ? {
+        text: `${llama.metric_precision === "estimated" ? "~" : ""}${llama.tokens_per_second.toFixed(1)} T/s`,
+        positive: true,
+        live: true,
+      }
+    : llama.online
+      ? llama.last_tokens_per_second > 0
+        ? { text: `${isZh ? "上次" : "LAST"} ${llama.last_tokens_per_second.toFixed(1)} T/s` }
         : { text: "READY" }
       : { text: "OFFLINE" };
 
@@ -110,6 +148,36 @@ export function VitalsOverview({
             tintColor="var(--v-cyan)"
             isSelected={selectedCard === "ollama"}
             onClick={() => setSelectedCard("ollama")}
+          />
+
+          {/* 1b. llama.cpp 卡片（与 Ollama 并列独立监控） */}
+          <VitalsCard
+            cardKey="llama"
+            title="LLAMA.CPP"
+            icon={<ModelIcon />}
+            subtitle={llama.model || (isZh ? "llama-server 本地引擎" : "llama-server Local Engine")}
+            figureValue={formatCompact(llamaTotal)}
+            figureUnit="Tokens"
+            statusState={llama.online ? (isLlamaStreaming ? "active" : "idle") : "offline"}
+            delta={llamaDelta}
+            sparklineUnit="Tokens"
+            stats={[
+              { label: isZh ? "输入" : "Input", value: formatCompact(llamaUsage.input_tokens) },
+              { label: isZh ? "输出" : "Output", value: formatCompact(llamaUsage.output_tokens) },
+              llama.context_size > 0
+                ? {
+                    label: isZh ? "上下文" : "Context",
+                    value: `${formatPercent(llama.context_used, llama.context_size).toFixed(0)}%`,
+                  }
+                : {
+                    label: isZh ? "请求" : "Reqs",
+                    value: llamaUsage.interactions,
+                  },
+            ]}
+            sparklineValues={llamaSpark}
+            tintColor="#10b981"
+            isSelected={selectedCard === "llama"}
+            onClick={() => setSelectedCard("llama")}
           />
 
           {/* 2. Codex 卡片 */}
@@ -242,9 +310,10 @@ export function VitalsOverview({
             onClick={() => setSelectedCard("gpu")}
           />
 
-          {/* 5. CPU · GPU · RAM 三联仪表盘卡片 */}
+          {/* 6. CPU · GPU · RAM 三联仪表盘卡片（跨 2 列，与 TOKEN VOLUME 等宽） */}
           <HostGaugesCard
             hardware={hw}
+            className="is-span-2"
             isSelected={selectedCard === "host"}
             onClick={() => setSelectedCard("host")}
           />
@@ -265,18 +334,18 @@ export function VitalsOverview({
                   ? `四端净汇总（已扣减本地代理重叠 ${formatCompact(overlapTotal)}）`
                   : `All 4 net combined (${formatCompact(overlapTotal)} proxy overlap deduped)`
                 : isZh
-                  ? "Ollama · Codex · Antigravity · Claude Code 四端统一汇总"
-                  : "All 4 Providers Combined"
+                  ? "Ollama · llama.cpp · Codex · Antigravity · Claude Code 五端统一汇总"
+                  : "All 5 Providers Combined"
             }
             figureValue={formatCompact(combTotal)}
             figureUnit="Tokens"
             statusState="active"
-            delta={{ text: isZh ? "4 数据源" : "4 SOURCES", positive: true }}
+            delta={{ text: isZh ? "5 数据源" : "5 SOURCES", positive: true }}
             sparklineUnit="Tokens"
             stats={[
               { label: "AG / Codex", value: `${formatCompact(agTotal)} / ${formatCompact(codexTotal)}` },
               { label: "Claude Code", value: formatCompact(ccTotal) },
-              { label: "Ollama", value: formatCompact(olTotal) },
+              { label: "Ollama / llama", value: `${formatCompact(olTotal)} / ${formatCompact(llamaTotal)}` },
             ]}
             sparklineValues={volumeSpark}
             tintColor="var(--v-blue)"

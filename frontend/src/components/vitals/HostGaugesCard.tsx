@@ -8,6 +8,7 @@ interface HostGaugesCardProps {
   hardware: HardwareSnapshot;
   isSelected: boolean;
   onClick: () => void;
+  className?: string;
 }
 
 interface DialSpec {
@@ -131,7 +132,7 @@ function MiniDial({ spec, uid }: { spec: DialSpec; uid: string }) {
   );
 }
 
-export function HostGaugesCard({ hardware, isSelected, onClick }: HostGaugesCardProps) {
+export function HostGaugesCard({ hardware, isSelected, onClick, className }: HostGaugesCardProps) {
   const { i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const uid = useId().replace(/:/g, "_");
@@ -187,7 +188,7 @@ export function HostGaugesCard({ hardware, isSelected, onClick }: HostGaugesCard
 
   return (
     <div
-      className={`vitals-card host-gauges-card ${isSelected ? "is-selected" : ""}`}
+      className={`vitals-card host-gauges-card${isSelected ? " is-selected" : ""}${className ? ` ${className}` : ""}`}
       style={{ "--card-tint": "var(--v-green)" } as React.CSSProperties}
       role="button"
       tabIndex={0}

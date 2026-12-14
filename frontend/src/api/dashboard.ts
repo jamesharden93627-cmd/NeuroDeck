@@ -116,7 +116,7 @@ export async function fetchOllamaModels(
   return fetchJson("/api/ollama/models", signal);
 }
 
-/** 功能：一键卸载常驻 Ollama 模型以释放显存。 */
+/** 功能：一键卸载常驻本地模型（llama-server Router / Ollama）以释放显存。 */
 export async function unloadOllamaModel(model: string): Promise<{ ok: boolean; model: string; detail?: string }> {
   const response = await fetch("/api/ollama/models/unload", {
     method: "POST",
@@ -128,9 +128,77 @@ export async function unloadOllamaModel(model: string): Promise<{ ok: boolean; m
   return response.json() as Promise<{ ok: boolean; model: string; detail?: string }>;
 }
 
+/** 功能：在 llama-server Router 模式下按需预热加载指定预设模型。 */
+export async function loadOllamaModel(model: string): Promise<{ ok: boolean; model: string; detail?: string }> {
+  const response = await fetch("/api/ollama/models/load", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+    signal: AbortSignal.timeout(65_000),
+  });
+  if (!response.ok) throw new Error(`Load failed: ${response.status}`);
+  return response.json() as Promise<{ ok: boolean; model: string; detail?: string }>;
+}
+
 /** 功能：触发 :11435 代理与 Ollama 上游的端到端探活测试。 */
 export async function testOllamaProxy(): Promise<OllamaProxyTestResult> {
   const response = await fetch("/api/ollama/proxy-test", {
+    method: "POST",
+    signal: AbortSignal.timeout(6_000),
+  });
+  if (!response.ok) throw new Error(`Proxy test failed: ${response.status}`);
+  return response.json() as Promise<OllamaProxyTestResult>;
+}
+
+/** 功能：获取最近的 llama.cpp 代理请求流水。 */
+export async function fetchLlamaRequests(
+  limit = 25,
+  signal?: AbortSignal,
+): Promise<OllamaRequestRecord[]> {
+  return fetchJson(`/api/llama/requests?limit=${encodeURIComponent(String(limit))}`, signal);
+}
+
+/** 功能：获取 llama.cpp 代理监听地址与实时统计摘要。 */
+export async function fetchLlamaProxyStatus(
+  signal?: AbortSignal,
+): Promise<OllamaProxyStatus> {
+  return fetchJson("/api/llama/proxy-status", signal);
+}
+
+/** 功能：获取本机 llama-server 预设模型清单与驻留状态。 */
+export async function fetchLlamaModels(
+  signal?: AbortSignal,
+): Promise<OllamaModelsResponse> {
+  return fetchJson("/api/llama/models", signal);
+}
+
+/** 功能：卸载 llama-server Router 常驻模型以释放显存。 */
+export async function unloadLlamaModel(model: string): Promise<{ ok: boolean; model: string; detail?: string }> {
+  const response = await fetch("/api/llama/models/unload", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) throw new Error(`Unload failed: ${response.status}`);
+  return response.json() as Promise<{ ok: boolean; model: string; detail?: string }>;
+}
+
+/** 功能：在 llama-server Router 模式下按需预热加载指定预设模型。 */
+export async function loadLlamaModel(model: string): Promise<{ ok: boolean; model: string; detail?: string }> {
+  const response = await fetch("/api/llama/models/load", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model }),
+    signal: AbortSignal.timeout(65_000),
+  });
+  if (!response.ok) throw new Error(`Load failed: ${response.status}`);
+  return response.json() as Promise<{ ok: boolean; model: string; detail?: string }>;
+}
+
+/** 功能：触发 :11437 代理与 llama-server 上游的端到端探活测试。 */
+export async function testLlamaProxy(): Promise<OllamaProxyTestResult> {
+  const response = await fetch("/api/llama/proxy-test", {
     method: "POST",
     signal: AbortSignal.timeout(6_000),
   });

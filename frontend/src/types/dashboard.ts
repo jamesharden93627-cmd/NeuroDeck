@@ -50,10 +50,12 @@ export interface HardwareSnapshot {
 export interface TrendPoint {
   timestamp: string;
   ollama_tokens: number;
+  llama_tokens?: number;
   codex_tokens: number;
   antigravity_tokens: number;
   claude_code_tokens?: number;
   ollama_tokens_per_second: number;
+  llama_tokens_per_second?: number;
   cpu_usage: number;
   gpu_usage: number;
   gpu_temperature_c?: number | null;
@@ -66,6 +68,7 @@ export interface TrendPoint {
 export interface TokenVolumeBucket {
   timestamp: string;
   ollama_tokens: number;
+  llama_tokens?: number;
   codex_tokens: number;
   antigravity_tokens: number;
   claude_code_tokens?: number;
@@ -74,6 +77,7 @@ export interface TokenVolumeBucket {
 export interface TokenActivityPoint {
   timestamp: string;
   ollama_tokens: number;
+  llama_tokens?: number;
   codex_tokens: number;
   antigravity_tokens: number;
   claude_code_tokens?: number;
@@ -92,6 +96,7 @@ export interface OverviewSnapshot {
   range_starts?: Partial<Record<TimeRange, string>>;
   mode: "live" | "demo" | string;
   ollama: ProviderSnapshot;
+  llama?: ProviderSnapshot;
   codex: ProviderSnapshot;
   antigravity: ProviderSnapshot;
   claude_code?: ProviderSnapshot;
@@ -110,6 +115,7 @@ export interface RealtimeUpdate {
   timestamp: string;
   mode: "live" | "demo" | string;
   ollama: ProviderSnapshot;
+  llama?: ProviderSnapshot;
   codex: ProviderSnapshot;
   antigravity: ProviderSnapshot;
   claude_code?: ProviderSnapshot;
@@ -135,7 +141,7 @@ export interface UsageBreakdown {
   exact_completions: number;
 }
 export type TimeRange = "24H" | "7D" | "30D";
-export type DashboardView = "overview" | "ollama" | "codex" | "antigravity" | "claude_code" | "hardware" | "operations";
+export type DashboardView = "overview" | "ollama" | "llama" | "codex" | "antigravity" | "claude_code" | "hardware" | "operations";
 
 export interface OllamaRequestRecord {
   timestamp: string;
@@ -152,6 +158,7 @@ export interface OllamaRequestRecord {
 }
 
 export interface OllamaProxyStatus {
+  backend?: "llamacpp" | "ollama" | string;
   proxy_url: string;
   lan_url?: string | null;
   upstream_url: string;
@@ -173,13 +180,18 @@ export interface OllamaModelInfo {
   family: string;
   modified_at: string | null;
   loaded: boolean;
+  loading?: boolean;
   size_vram_gb: number;
   context_length: number;
   expires_at: string | null;
+  can_unload?: boolean;
 }
 
 export interface OllamaModelsResponse {
   online: boolean;
+  backend?: "llamacpp" | "ollama" | string;
+  router_mode?: boolean;
+  can_unload?: boolean;
   models: OllamaModelInfo[];
   loaded_count: number;
   total_size_gb: number;
@@ -189,6 +201,7 @@ export interface OllamaModelsResponse {
 
 export interface OllamaProxyTestResult {
   ok: boolean;
+  backend?: "llamacpp" | "ollama" | string;
   proxy_ok: boolean;
   upstream_ok: boolean;
   latency_ms: number;

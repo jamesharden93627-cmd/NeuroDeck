@@ -11,7 +11,9 @@ const emptyProvider: ProviderSnapshot = {
 
 export const emptySnapshot: OverviewSnapshot = {
   timestamp: new Date().toISOString(), mode: "waiting",
-  ollama: { ...emptyProvider, provider: "ollama" }, codex: { ...emptyProvider, provider: "codex" },
+  ollama: { ...emptyProvider, provider: "ollama" },
+  llama: { ...emptyProvider, provider: "llama" },
+  codex: { ...emptyProvider, provider: "codex" },
   antigravity: { ...emptyProvider, provider: "antigravity" },
   claude_code: { ...emptyProvider, provider: "claude_code" },
   hardware: { cpu_name: "", cpu_cores_physical: 0, cpu_cores_logical: 0, cpu_usage: 0, cpu_frequency_mhz: 0, ram_used_gb: 0, ram_total_gb: 0,

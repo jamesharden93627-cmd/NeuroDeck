@@ -2,7 +2,7 @@
 export const operationsText = {
   zh: {
     title: "请求分析", description: "从每次调用，看到模型用量与服务质量。",
-    scope: "本地模型 · 11435 透明代理", source: "专用于本地 HTTP 推理（Ollama 等）的请求级运营；Codex 与 Antigravity 通过 IDE 本地账本直接只读统计，无需通过代理。",
+    scope: "本地模型 · 11435 透明代理", source: "专用于本地 HTTP 推理（llama.cpp / Ollama 等）的请求级运营；Codex 与 Antigravity 通过 IDE 本地账本直接只读统计，无需通过代理。",
     requests: "请求总数", success: "成功率", tokens: "已计量 Token", duration: "平均推理耗时",
     successNote: "完成请求（含未计量）÷ 全部已结束请求", tokensNote: "精确完成请求的输入 + 输出",
     durationNote: "Ollama 上报耗时 · 非端到端延迟", samples: "{{count}} 个耗时样本", p95: "P95",
@@ -39,7 +39,7 @@ export const operationsText = {
   },
   en: {
     title: "Request analytics", description: "Model usage and service quality, one call at a time.",
-    scope: "Local Model · 11435 Transparent Proxy", source: "Dedicated request-level telemetry for local HTTP inference (Ollama, etc.); Codex and Antigravity are measured directly via local IDE ledgers.",
+    scope: "Local Model · 11435 Transparent Proxy", source: "Dedicated request-level telemetry for local HTTP inference (llama.cpp / Ollama, etc.); Codex and Antigravity are measured directly via local IDE ledgers.",
     requests: "Total requests", success: "Success rate", tokens: "Metered tokens", duration: "Avg inference duration",
     successNote: "Completed (including unmetered) / all finished requests", tokensNote: "Input + output from exactly metered completions",
     durationNote: "Ollama-reported · not end-to-end latency", samples: "{{count}} duration samples", p95: "P95",

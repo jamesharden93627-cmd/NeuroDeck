@@ -17,6 +17,7 @@ interface OllamaCockpitProps {
   requests: OllamaRequestRecord[];
   proxyStatus: OllamaProxyStatus | null;
   range: TimeRange;
+  provider?: "ollama" | "llama";
   onNavigate?: (view: DashboardView) => void;
 }
 
@@ -62,13 +63,17 @@ export function OllamaCockpit({
   requests,
   proxyStatus,
   range,
+  provider = "ollama",
   onNavigate,
 }: OllamaCockpitProps) {
   const { i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const uid = useId().replace(/:/g, "_");
+  const isLlama = provider === "llama";
+  const defaultPort = isLlama ? "11437" : "11435";
+  const engineName = isLlama ? "llama.cpp" : "Ollama";
 
-  const ol = snapshot.ollama;
+  const ol = (isLlama ? snapshot.llama : snapshot.ollama) ?? snapshot.ollama;
   const hw = snapshot.hardware;
   const rangeUsage = getRangeUsage(ol, range);
   const isStreaming = ol.inflight_requests > 0 || ol.tokens_per_second > 0;
@@ -91,13 +96,13 @@ export function OllamaCockpit({
   // 复制代理地址交互
   const [copiedUrl, setCopiedUrl] = useState(false);
   const proxyUrl = useMemo(() => {
-    const raw = proxyStatus?.proxy_url || "http://127.0.0.1:11435";
+    const raw = proxyStatus?.proxy_url || `http://127.0.0.1:${defaultPort}`;
     if (raw.includes("0.0.0.0")) {
       const host = window.location.hostname || "127.0.0.1";
       return raw.replace("0.0.0.0", host);
     }
     return raw;
-  }, [proxyStatus?.proxy_url]);
+  }, [proxyStatus?.proxy_url, defaultPort]);
 
   const handleCopyProxy = async () => {
     try {
@@ -122,7 +127,7 @@ export function OllamaCockpit({
           : [
               ...history.slice(-(24 - liveBuffer.length)).map((p) => ({
                 label: formatShortTime(p.timestamp),
-                value: p.ollama_tokens_per_second ?? 0,
+                value: (isLlama ? p.llama_tokens_per_second : p.ollama_tokens_per_second) ?? 0,
               })),
               ...liveBuffer,
             ];
@@ -145,7 +150,7 @@ export function OllamaCockpit({
 
     const histTail = history.slice(-36).map((p) => ({
       label: formatShortTime(p.timestamp),
-      value: p.ollama_tokens_per_second ?? 0,
+      value: (isLlama ? p.llama_tokens_per_second : p.ollama_tokens_per_second) ?? 0,
     }));
     return {
       curveSamples: histTail.length >= 2 ? histTail : [{ label: "--", value: 0 }, { label: "--", value: 0 }],
@@ -250,7 +255,7 @@ export function OllamaCockpit({
   const vramPct = formatPercent(hw.vram_used_gb, hw.vram_total_gb);
 
   return (
-    <section className="ollama-cockpit" aria-label={isZh ? "Ollama 实时推理驾驶舱" : "Ollama Inference Cockpit"}>
+    <section className="ollama-cockpit" aria-label={isZh ? `${engineName} 实时推理驾驶舱` : `${engineName} Inference Cockpit`}>
       <div className="ollama-cockpit-grid">
         {/* 左卡：无遮挡弧形速度仪表盘 */}
         <article className="cockpit-card cockpit-gauge-card">
@@ -368,7 +373,7 @@ export function OllamaCockpit({
                       ? `上次实测 ${ol.last_tokens_per_second.toFixed(1)} tok/s`
                       : `Last exact ${ol.last_tokens_per_second.toFixed(1)} tok/s`
                     : isZh
-                      ? "等待 11435 代理请求"
+                      ? `等待 ${defaultPort} 代理请求`
                       : "Awaiting proxy traffic"}
               </div>
             </div>
@@ -537,7 +542,7 @@ export function OllamaCockpit({
       {/* 中段统一资源条：代理地址 + 上下文窗口 + 关联显存（无重复大卡片） */}
       <div className="cockpit-resource-bar">
         <div className="cockpit-res-block">
-          <span className="cockpit-res-label">{isZh ? "代理接入地址（支持局域网 :11435）" : "Proxy Endpoint (LAN :11435)"}</span>
+          <span className="cockpit-res-label">{isZh ? `代理接入地址（支持局域网 :${defaultPort}）` : `Proxy Endpoint (LAN :${defaultPort})`}</span>
           <div className="cockpit-proxy-row">
             <code className="cockpit-proxy-code">{proxyUrl}</code>
             <button type="button" className="cockpit-copy-btn" onClick={() => void handleCopyProxy()}>

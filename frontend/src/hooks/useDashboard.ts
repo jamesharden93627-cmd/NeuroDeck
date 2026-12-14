@@ -196,6 +196,7 @@ export function useDashboard(range: TimeRange): DashboardState {
                   mode: payload.mode,
                   range_starts: payload.range_starts,
                   ollama: payload.ollama,
+                  llama: payload.llama,
                   codex: payload.codex,
                   antigravity: payload.antigravity,
                   claude_code: payload.claude_code,

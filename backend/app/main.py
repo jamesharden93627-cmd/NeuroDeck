@@ -23,6 +23,7 @@ from app.collectors.antigravity import AntigravityCollector
 from app.collectors.claude_code import ClaudeCodeCollector
 from app.collectors.codex import CodexCollector
 from app.collectors.hardware import HardwareCollector
+from app.collectors.llama import LlamaCollector
 from app.collectors.ollama import OllamaCollector
 from app.core.config import settings
 from app.db.antigravity_analytics import query_antigravity_analytics
@@ -60,8 +61,15 @@ ollama_collector = OllamaCollector(
     history_repository,
     ollama_live_tracker,
 )
+llama_live_tracker = OllamaLiveTracker()
+llama_collector = LlamaCollector(
+    settings.llama_base_url,
+    history_repository,
+    llama_live_tracker,
+)
 dashboard_service = DashboardService(
     ollama=ollama_collector,
+    llama=llama_collector,
     codex=CodexCollector(
         settings.codex_home,
         settings.codex_tail_bytes,
@@ -85,12 +93,25 @@ ollama_proxy = OllamaProxy(
     settings.ollama_base_url,
     history_repository,
     ollama_live_tracker,
+    provider="ollama",
 )
 ollama_proxy_listener = OllamaProxyListener(
     ollama_proxy,
     settings.ollama_base_url,
     settings.ollama_proxy_host,
     settings.ollama_proxy_port,
+)
+llama_proxy = OllamaProxy(
+    settings.llama_base_url,
+    history_repository,
+    llama_live_tracker,
+    provider="llama",
+)
+llama_proxy_listener = OllamaProxyListener(
+    llama_proxy,
+    settings.llama_base_url,
+    settings.llama_proxy_host,
+    settings.llama_proxy_port,
 )
 connected_clients: set[WebSocket] = set()
 logger = logging.getLogger("neurodeck")
@@ -154,6 +175,7 @@ async def lifespan(_: FastAPI):
         await dashboard_service.initialize()
         await dashboard_service.collect()
         await ollama_proxy_listener.start()
+        await llama_proxy_listener.start()
         task = asyncio.create_task(_collection_loop())
         yield
     finally:
@@ -161,8 +183,8 @@ async def lifespan(_: FastAPI):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
-        await ollama_proxy_listener.close()
-        await asyncio.gather(dashboard_service.close(), ollama_proxy.close())
+        await asyncio.gather(ollama_proxy_listener.close(), llama_proxy_listener.close())
+        await asyncio.gather(dashboard_service.close(), ollama_proxy.close(), llama_proxy.close())
 
 
 app = FastAPI(
@@ -218,9 +240,16 @@ async def claude_code_accounting(
 
 @app.get("/api/ollama/requests")
 async def ollama_requests(limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, object]]:
-    """读取匿名请求结果，包括失败、取消和缺少精确用量的响应。"""
+    """读取 Ollama 匿名请求结果，包括失败、取消和缺少精确用量的响应。"""
 
     return await asyncio.to_thread(history_repository.query_ollama_requests, limit)
+
+
+@app.get("/api/llama/requests")
+async def llama_requests(limit: int = Query(default=50, ge=1, le=200)) -> list[dict[str, object]]:
+    """读取 llama.cpp 匿名请求结果，包括失败、取消和缺少精确用量的响应。"""
+
+    return await asyncio.to_thread(history_repository.query_llama_requests, limit)
 
 
 @app.get("/api/dashboard/overview", response_model=OverviewSnapshot)
@@ -400,12 +429,13 @@ def _detect_lan_ipv4() -> str | None:
 
 @app.get("/api/ollama/proxy-status")
 async def ollama_proxy_status() -> dict[str, object]:
-    """返回代理接入地址与匿名累计状态，供详情页诊断连接。"""
+    """返回 Ollama 代理接入地址与匿名累计状态，供详情页诊断连接。"""
 
     summary = await asyncio.to_thread(history_repository.get_ollama_usage_summary)
     live = ollama_live_tracker.snapshot()
     lan_ip = _detect_lan_ipv4() if settings.ollama_proxy_host in {"0.0.0.0", "::"} else None
     return {
+        "backend": "ollama",
         "proxy_url": ollama_proxy_listener.address,
         "lan_url": f"http://{lan_ip}:{settings.ollama_proxy_port}" if lan_ip else None,
         "upstream_url": settings.ollama_base_url,
@@ -469,6 +499,7 @@ async def ollama_proxy_test() -> dict[str, object]:
     elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
     return {
         "ok": proxy_ok and upstream_ok,
+        "backend": "ollama",
         "proxy_ok": proxy_ok,
         "upstream_ok": upstream_ok,
         "latency_ms": elapsed_ms,
@@ -476,6 +507,110 @@ async def ollama_proxy_test() -> dict[str, object]:
         "proxy_url": ollama_proxy_listener.address,
         "lan_url": f"http://{lan_ip}:{settings.ollama_proxy_port}" if lan_ip else None,
         "upstream_url": settings.ollama_base_url,
+        "detail": detail,
+    }
+
+
+@app.get("/api/llama/proxy-status")
+async def llama_proxy_status() -> dict[str, object]:
+    """返回 llama.cpp 代理接入地址与匿名累计状态，供详情页诊断连接。"""
+
+    summary = await asyncio.to_thread(history_repository.get_llama_usage_summary)
+    live = llama_live_tracker.snapshot()
+    lan_ip = _detect_lan_ipv4() if settings.llama_proxy_host in {"0.0.0.0", "::"} else None
+    return {
+        "backend": "llamacpp",
+        "proxy_url": llama_proxy_listener.address,
+        "lan_url": f"http://{lan_ip}:{settings.llama_proxy_port}" if lan_ip else None,
+        "upstream_url": settings.llama_base_url,
+        "requests_today": summary.requests_today,
+        "total_tokens": summary.total_tokens,
+        "tokens_7d": summary.tokens_7d,
+        "tokens_30d": summary.tokens_30d,
+        "last_request_at": summary.last_request_at,
+        "inflight_requests": live.inflight_requests,
+        "live_output_tokens": live.estimated_output_tokens,
+        "metric_precision": "estimated" if live.inflight_requests else "exact",
+    }
+
+
+@app.get("/api/llama/models")
+async def llama_models() -> dict[str, object]:
+    """列出本机 llama-server 预设模型及其驻留状态。"""
+
+    return await llama_collector.list_models()
+
+
+@app.post("/api/llama/models/unload")
+async def llama_unload_model(payload: UnloadModelRequest) -> dict[str, object]:
+    """在 llama-server Router 模式下卸载指定常驻模型释放显存，并刷新监控快照。"""
+
+    result = await llama_collector.unload_model(payload.model.strip())
+    if result.get("ok"):
+        with suppress(Exception):
+            await dashboard_service.collect()
+    return result
+
+
+@app.post("/api/llama/models/load")
+async def llama_load_model(payload: UnloadModelRequest) -> dict[str, object]:
+    """在 llama-server Router 模式下按需加载指定预设模型，并刷新监控快照。"""
+
+    result = await llama_collector.load_model(payload.model.strip())
+    if result.get("ok"):
+        with suppress(Exception):
+            await dashboard_service.collect()
+    return result
+
+
+@app.post("/api/llama/proxy-test")
+async def llama_proxy_test() -> dict[str, object]:
+    """端到端探活测试：验证 :11437 代理监听与经由代理转发到 llama-server 上游的连通性。"""
+
+    local_proxy_base = f"http://127.0.0.1:{settings.llama_proxy_port}"
+    lan_ip = _detect_lan_ipv4() if settings.llama_proxy_host in {"0.0.0.0", "::"} else None
+    started = time.perf_counter()
+    proxy_ok = False
+    upstream_ok = False
+    llama_version: str | None = None
+    detail: str | None = None
+
+    try:
+        async with httpx.AsyncClient(base_url=local_proxy_base, timeout=3.0, trust_env=False) as client:
+            health_resp = await client.get("/_neurodeck/health")
+            proxy_ok = health_resp.status_code == 200 and health_resp.json().get("status") == "ok"
+            if proxy_ok:
+                props_resp = await client.get("/props")
+                if props_resp.status_code == 200:
+                    props_json = props_resp.json()
+                    if isinstance(props_json, dict):
+                        upstream_ok = True
+                        role = str(props_json.get("role") or "").strip()
+                        build_info = str(props_json.get("build_info") or "").strip()
+                        llama_version = f"{build_info} ({role})" if build_info and role else (build_info or role or "llama-server")
+                if not upstream_ok:
+                    h_resp = await client.get("/health")
+                    if h_resp.status_code == 200:
+                        upstream_ok = True
+                        llama_version = "llama-server"
+                    else:
+                        detail = f"Upstream HTTP {props_resp.status_code}"
+            else:
+                detail = f"Proxy health HTTP {health_resp.status_code}"
+    except (httpx.HTTPError, ValueError) as exc:
+        detail = f"{type(exc).__name__}"
+
+    elapsed_ms = round((time.perf_counter() - started) * 1000, 1)
+    return {
+        "ok": proxy_ok and upstream_ok,
+        "backend": "llamacpp",
+        "proxy_ok": proxy_ok,
+        "upstream_ok": upstream_ok,
+        "latency_ms": elapsed_ms,
+        "ollama_version": llama_version,
+        "proxy_url": llama_proxy_listener.address,
+        "lan_url": f"http://{lan_ip}:{settings.llama_proxy_port}" if lan_ip else None,
+        "upstream_url": settings.llama_base_url,
         "detail": detail,
     }
 

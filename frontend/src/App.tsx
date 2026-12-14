@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AntigravityDetail, ClaudeCodeDetail, CodexDetail, HardwareDetail, OllamaDetail } from "./components/details/DetailViews";
+import { AntigravityDetail, ClaudeCodeDetail, CodexDetail, HardwareDetail, LlamaDetail, OllamaDetail } from "./components/details/DetailViews";
 import { HudView } from "./components/hud/HudView";
 import { OperationsView } from "./components/operations/OperationsView";
 import { VitalsHeader } from "./components/vitals/VitalsHeader";
@@ -87,6 +87,7 @@ export function App() {
         ) : (
           <div key={view} className={`detail-center detail-center-${view} vitals-subview-wrapper vitals-view-anim`}>
             {view === "ollama" ? <OllamaDetail {...detailProps} /> : null}
+            {view === "llama" ? <LlamaDetail {...detailProps} /> : null}
             {view === "codex" ? <CodexDetail {...detailProps} /> : null}
             {view === "antigravity" ? <AntigravityDetail {...detailProps} /> : null}
             {view === "claude_code" ? <ClaudeCodeDetail {...detailProps} /> : null}
