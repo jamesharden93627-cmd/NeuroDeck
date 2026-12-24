@@ -136,7 +136,7 @@ export function OllamaCockpit({
 
     const reqSpeedSamples: SpeedSample[] = [...requests]
       .reverse()
-      .filter((r) => typeof r.tokens_per_second === "number" && r.tokens_per_second > 0)
+      .filter((r) => typeof r.tokens_per_second === "number" && r.tokens_per_second > 0 && r.tokens_per_second <= 2000)
       .slice(-24)
       .map((r) => ({
         label: formatShortTime(r.timestamp),
@@ -164,18 +164,21 @@ export function OllamaCockpit({
       ol.last_tokens_per_second,
       ...curveSamples.map((s) => s.value),
       ...requests.map((r) => r.tokens_per_second ?? 0),
-    ];
+    ].filter((v) => Number.isFinite(v) && v >= 0 && v <= 2000);
     return Math.max(0, ...vals);
   }, [ol.tokens_per_second, ol.last_tokens_per_second, curveSamples, requests]);
 
   const avgSpeed = useMemo(() => {
-    const nonZero = curveSamples.filter((s) => s.value > 0).map((s) => s.value);
+    const nonZero = curveSamples.filter((s) => s.value > 0 && s.value <= 2000).map((s) => s.value);
     if (nonZero.length === 0) return 0;
     return nonZero.reduce((acc, v) => acc + v, 0) / nonZero.length;
   }, [curveSamples]);
 
-  // 仪表盘动态刻度上限（至少 80 T/s，按 20 取整）
-  const gaugeMax = Math.max(80, Math.ceil((Math.max(peakSpeed, ol.tokens_per_second, 60) * 1.2) / 20) * 20);
+  // 仪表盘动态刻度上限（80 ~ 500 T/s，按 20 取整，避免异常尖峰拉爆表盘）
+  const gaugeMax = Math.min(
+    500,
+    Math.max(80, Math.ceil((Math.max(peakSpeed, ol.tokens_per_second, 60) * 1.2) / 20) * 20),
+  );
   const displaySpeed = isStreaming ? ol.tokens_per_second : 0;
   const gaugeRatio = Math.min(1, Math.max(0, displaySpeed / gaugeMax));
   const lastMarkerRatio =

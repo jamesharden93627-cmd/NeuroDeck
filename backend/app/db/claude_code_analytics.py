@@ -51,8 +51,11 @@ def _public_usage(target: dict[str, Any]) -> dict[str, Any]:
 def query_claude_code_analytics(
     repository: HistoryRepository,
     time_range: HistoryRange,
+    *,
+    table_name: str = "claude_code_usage_events",
+    provider: str = "claude_code",
 ) -> dict[str, object]:
-    """返回 Claude Code 账本的模型（含云端/本地标签）、工作区、会话和每日分析。"""
+    """返回 Claude Code / OpenCode 账本的模型（含云端/本地标签）、工作区、会话和每日分析。"""
 
     now = datetime.now(timezone.utc)
     start = calendar_range_start(time_range, now)
@@ -61,27 +64,27 @@ def query_claude_code_analytics(
         connection.row_factory = sqlite3.Row
         connection.execute("BEGIN")
         watermark = int(connection.execute(
-            "SELECT COALESCE(MAX(id), 0) FROM claude_code_usage_events"
+            f"SELECT COALESCE(MAX(id), 0) FROM {table_name}"
         ).fetchone()[0])
 
         start_text = repository._serialize_time(start)
         end_text = repository._serialize_time(now)
 
         rows = [dict(row) for row in connection.execute(
-            """
+            f"""
             SELECT id, timestamp, session_id, model, runtime_kind, workspace_label,
                    input_tokens, output_tokens, cached_tokens, reasoning_tokens, total_tokens
-            FROM claude_code_usage_events
+            FROM {table_name}
             WHERE timestamp >= ? AND timestamp <= ? AND id <= ?
             ORDER BY timestamp ASC, id ASC
             """,
             (start_text, end_text, watermark),
         ).fetchall()]
         baselines = compute_baseline_comparison(
-            connection, repository, "claude_code_usage_events", now, watermark
+            connection, repository, table_name, now, watermark
         )
         heatmap_rows = query_heatmap_rows(
-            connection, repository, "claude_code_usage_events", now, watermark
+            connection, repository, table_name, now, watermark
         )
 
     totals = _empty_usage()
@@ -204,7 +207,7 @@ def query_claude_code_analytics(
     })
 
     return {
-        "provider": "claude_code",
+        "provider": provider,
         "range": time_range,
         "start": start.isoformat(),
         "local_start": start.astimezone().isoformat(),
@@ -225,3 +228,17 @@ def query_claude_code_analytics(
         "sessions": session_rows,
         "daily": daily_rows,
     }
+
+
+def query_opencode_analytics(
+    repository: HistoryRepository,
+    time_range: HistoryRange,
+) -> dict[str, object]:
+    """返回 OpenCode 账本的模型（云端/本地）、工作区、会话和每日分析。"""
+
+    return query_claude_code_analytics(
+        repository,
+        time_range,
+        table_name="opencode_usage_events",
+        provider="opencode",
+    )

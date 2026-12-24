@@ -54,6 +54,7 @@ export interface TrendPoint {
   codex_tokens: number;
   antigravity_tokens: number;
   claude_code_tokens?: number;
+  opencode_tokens?: number;
   ollama_tokens_per_second: number;
   llama_tokens_per_second?: number;
   cpu_usage: number;
@@ -72,6 +73,7 @@ export interface TokenVolumeBucket {
   codex_tokens: number;
   antigravity_tokens: number;
   claude_code_tokens?: number;
+  opencode_tokens?: number;
 }
 
 export interface TokenActivityPoint {
@@ -81,6 +83,7 @@ export interface TokenActivityPoint {
   codex_tokens: number;
   antigravity_tokens: number;
   claude_code_tokens?: number;
+  opencode_tokens?: number;
 }
 
 export interface SignalEvent {
@@ -100,6 +103,7 @@ export interface OverviewSnapshot {
   codex: ProviderSnapshot;
   antigravity: ProviderSnapshot;
   claude_code?: ProviderSnapshot;
+  opencode?: ProviderSnapshot;
   codex_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   antigravity_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   claude_code_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
@@ -119,6 +123,7 @@ export interface RealtimeUpdate {
   codex: ProviderSnapshot;
   antigravity: ProviderSnapshot;
   claude_code?: ProviderSnapshot;
+  opencode?: ProviderSnapshot;
   codex_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   antigravity_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
   claude_code_accounting?: Partial<Record<TimeRange, AccountingSummary>>;
@@ -141,7 +146,7 @@ export interface UsageBreakdown {
   exact_completions: number;
 }
 export type TimeRange = "24H" | "7D" | "30D";
-export type DashboardView = "overview" | "ollama" | "llama" | "codex" | "antigravity" | "claude_code" | "hardware" | "operations";
+export type DashboardView = "overview" | "ollama" | "llama" | "codex" | "antigravity" | "claude_code" | "opencode" | "hardware" | "operations";
 
 export interface OllamaRequestRecord {
   timestamp: string;
@@ -209,6 +214,28 @@ export interface OllamaProxyTestResult {
   proxy_url: string;
   lan_url: string | null;
   upstream_url: string;
+  detail: string | null;
+}
+
+export interface LlamaSlotInfo {
+  id: number;
+  n_ctx: number;
+  is_processing: boolean;
+  speculative: boolean;
+  id_task: number;
+  n_prompt_tokens: number;
+  n_prompt_tokens_cache: number;
+  n_prompt_tokens_processed: number;
+  kv_used_pct: number;
+  cache_hit_pct: number;
+}
+
+export interface LlamaSlotsResponse {
+  online: boolean;
+  model: string | null;
+  total_slots: number;
+  active_slots: number;
+  slots: LlamaSlotInfo[];
   detail: string | null;
 }
 

@@ -41,12 +41,14 @@ export function activityToTokenVolume(
       codex_tokens: 0,
       antigravity_tokens: 0,
       claude_code_tokens: 0,
+      opencode_tokens: 0,
     };
     bucket.ollama_tokens += Math.max(0, current.ollama_tokens - previous.ollama_tokens);
     bucket.llama_tokens = (bucket.llama_tokens ?? 0) + Math.max(0, (current.llama_tokens ?? 0) - (previous.llama_tokens ?? 0));
     bucket.codex_tokens += Math.max(0, current.codex_tokens - previous.codex_tokens);
     bucket.antigravity_tokens += Math.max(0, (current.antigravity_tokens ?? 0) - (previous.antigravity_tokens ?? 0));
     bucket.claude_code_tokens = (bucket.claude_code_tokens ?? 0) + Math.max(0, (current.claude_code_tokens ?? 0) - (previous.claude_code_tokens ?? 0));
+    bucket.opencode_tokens = (bucket.opencode_tokens ?? 0) + Math.max(0, (current.opencode_tokens ?? 0) - (previous.opencode_tokens ?? 0));
     buckets.set(key, bucket);
   }
 

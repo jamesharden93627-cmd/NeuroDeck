@@ -1,5 +1,6 @@
 import type {
   CostAnalyticsResponse,
+  LlamaSlotsResponse,
   OllamaModelsResponse,
   OllamaProxyStatus,
   OllamaProxyTestResult,
@@ -92,6 +93,14 @@ export async function fetchClaudeCodeAnalytics(
   signal?: AbortSignal,
 ): Promise<ClaudeCodeAnalyticsResponse> {
   return fetchJson(`/api/analytics/claude-code?range=${encodeURIComponent(range)}`, signal);
+}
+
+/** 功能：获取 OpenCode 匿名账本的模型（云端/本地）、工作区和会话分析。 */
+export async function fetchOpenCodeAnalytics(
+  range: TimeRange,
+  signal?: AbortSignal,
+): Promise<ClaudeCodeAnalyticsResponse> {
+  return fetchJson(`/api/analytics/opencode?range=${encodeURIComponent(range)}`, signal);
 }
 
 /** 功能：获取最近的 Ollama 代理请求流水。 */
@@ -194,6 +203,13 @@ export async function loadLlamaModel(model: string): Promise<{ ok: boolean; mode
   });
   if (!response.ok) throw new Error(`Load failed: ${response.status}`);
   return response.json() as Promise<{ ok: boolean; model: string; detail?: string }>;
+}
+
+/** 功能：获取当前加载 llama-server 模型的并发 Slots 与 KV Cache 状态。 */
+export async function fetchLlamaSlots(
+  signal?: AbortSignal,
+): Promise<LlamaSlotsResponse> {
+  return fetchJson("/api/llama/slots", signal);
 }
 
 /** 功能：触发 :11437 代理与 llama-server 上游的端到端探活测试。 */

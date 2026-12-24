@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
-import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
+import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon, OpenCodeIcon } from "../icons/Icons";
 import { CostSummaryPanel } from "./CostSummaryPanel";
 import { HostGaugesCard } from "./HostGaugesCard";
 import { VitalsCard } from "./VitalsCard";
@@ -57,6 +57,7 @@ export function VitalsOverview({
   const codex = snapshot.codex;
   const ag = snapshot.antigravity;
   const cc = snapshot.claude_code;
+  const oc = snapshot.opencode;
   const hw = snapshot.hardware;
 
   const olTotal = getRangeTokenTotal(ol, range);
@@ -64,14 +65,16 @@ export function VitalsOverview({
   const codexTotal = getRangeTokenTotal(codex, range);
   const agTotal = getRangeTokenTotal(ag, range);
   const ccTotal = cc ? getRangeTokenTotal(cc, range) : 0;
+  const ocTotal = oc ? getRangeTokenTotal(oc, range) : 0;
   const overlapTotal = snapshot.token_overlap?.[range] ?? 0;
-  const combTotal = Math.max(0, olTotal + llamaTotal + codexTotal + agTotal + ccTotal - overlapTotal);
+  const combTotal = Math.max(0, olTotal + llamaTotal + codexTotal + agTotal + ccTotal + ocTotal - overlapTotal);
 
   const olUsage = getRangeUsage(ol, range);
   const llamaUsage = getRangeUsage(llama, range);
   const codexUsage = getRangeUsage(codex, range);
   const agUsage = getRangeUsage(ag, range);
   const ccUsage = cc ? getRangeUsage(cc, range) : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
+  const ocUsage = oc ? getRangeUsage(oc, range) : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
 
   // 提取各指标的历史波形数据（保持与主指标一致的量纲）
   const ollamaSpark = history.map((p) => p.ollama_tokens ?? 0);
@@ -79,17 +82,19 @@ export function VitalsOverview({
   const codexSpark = history.map((p) => p.codex_tokens ?? 0);
   const agSpark = history.map((p) => p.antigravity_tokens ?? 0);
   const ccSpark = history.map((p) => p.claude_code_tokens ?? 0);
+  const ocSpark = history.map((p) => p.opencode_tokens ?? 0);
   const vramSpark = history.map((p) => p.vram_usage ?? 0);
   const volumeSpark = history.map(
-    (p) => (p.ollama_tokens ?? 0) + (p.llama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0)
+    (p) => (p.ollama_tokens ?? 0) + (p.llama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0) + (p.opencode_tokens ?? 0)
   );
   const vramPct = formatPercent(hw.vram_used_gb, hw.vram_total_gb);
   const freeVramGb = Math.max(0, hw.vram_total_gb - hw.vram_used_gb);
 
   const isOllamaStreaming = ol.tokens_per_second > 0 || ol.inflight_requests > 0;
   const isLlamaStreaming = llama.tokens_per_second > 0 || llama.inflight_requests > 0;
-  const isInferenceActive = isOllamaStreaming || isLlamaStreaming || (ag.online && ag.status === "active") || Boolean(cc?.online && cc.status === "active");
+  const isInferenceActive = isOllamaStreaming || isLlamaStreaming || (ag.online && ag.status === "active") || Boolean(cc?.online && cc.status === "active") || Boolean(oc?.online && oc.status === "active");
   const ccIsLocal = Boolean(cc?.detail?.toLowerCase().includes("local") || (cc?.model && cc.model.includes(":")));
+  const ocIsLocal = Boolean(oc?.detail?.toLowerCase().includes("local"));
 
   const ollamaDelta = isOllamaStreaming
     ? {
@@ -268,47 +273,97 @@ export function VitalsOverview({
             onClick={() => setSelectedCard("claude_code")}
           />
 
-          {/* 5. 显存与模型驻留卡片（与第 6 卡 CPU·GPU·RAM 负载表盘去重，专注显存与模型驻留） */}
+          {/* 4b. OpenCode 卡片（只读 opencode.db，云端 + 本地模型统一监控） */}
           <VitalsCard
-            cardKey="gpu"
-            title={isZh ? "显存与驻留" : "VRAM & MODEL"}
-            icon={<HardwareIcon />}
-            subtitle={
-              hw.gpu_available
-                ? `${hw.gpu_name}${ol.model && ol.model !== "No model loaded" ? ` · ${ol.model}` : ""}`
-                : isZh
-                  ? "未检测到独立显卡"
-                  : "No discrete GPU"
-            }
-            figureValue={hw.gpu_available ? hw.vram_used_gb.toFixed(1) : "—"}
-            figureUnit={hw.gpu_available ? `/ ${hw.vram_total_gb.toFixed(0)} GB` : ""}
-            statusState={hw.gpu_available ? "active" : "offline"}
+            cardKey="opencode"
+            title="OPENCODE"
+            icon={<OpenCodeIcon />}
+            subtitle={oc?.model || (isZh ? "OpenCode 终端" : "OpenCode CLI")}
+            figureValue={formatCompact(ocTotal)}
+            figureUnit="Tokens"
+            statusState={oc?.online ? (oc.status === "active" ? "active" : "idle") : "offline"}
             delta={
-              isInferenceActive
-                ? { text: "AI ACTIVE", positive: true, live: true }
-                : hw.gpu_available
-                  ? { text: `${vramPct.toFixed(0)}% VRAM`, positive: vramPct < 85 }
-                  : { text: "OFFLINE" }
+              oc?.online
+                ? ocUsage.interactions > 0
+                  ? {
+                      text: ocIsLocal
+                        ? isZh
+                          ? "本地模型"
+                          : "LOCAL"
+                        : isZh
+                          ? "云端模型"
+                          : "CLOUD",
+                      positive: true,
+                    }
+                  : { text: isZh ? "待命" : "STANDBY" }
+                : { text: isZh ? "离线" : "OFFLINE" }
             }
-            sparklineUnit="%"
+            sparklineUnit="Tokens"
             stats={[
-              {
-                label: isZh ? "可用显存" : "Free VRAM",
-                value: hw.gpu_available ? `${freeVramGb.toFixed(1)}G` : "—",
-              },
-              {
-                label: isZh ? "上下文上限" : "Ctx Limit",
-                value: ol.context_size > 0 ? formatCompact(ol.context_size) : "—",
-              },
-              hw.gpu_temperature_c !== null
-                ? { label: isZh ? "核心温度" : "Temp", value: `${hw.gpu_temperature_c}°C` }
-                : { label: isZh ? "GPU 负载" : "GPU Load", value: hw.gpu_available ? `${hw.gpu_usage.toFixed(0)}%` : "—" },
+              { label: isZh ? "输入" : "Input", value: formatCompact(ocUsage.input_tokens) },
+              { label: isZh ? "输出" : "Output", value: formatCompact(ocUsage.output_tokens) },
+              { label: isZh ? "缓存" : "Cached", value: formatCompact(ocUsage.cached_tokens) },
             ]}
-            sparklineValues={vramSpark}
-            tintColor="var(--v-pink)"
-            isSelected={selectedCard === "gpu"}
-            onClick={() => setSelectedCard("gpu")}
+            sparklineValues={ocSpark}
+            tintColor="#38bdf8"
+            isSelected={selectedCard === "opencode"}
+            onClick={() => setSelectedCard("opencode")}
           />
+
+          {/* 5. 显存与模型驻留卡片（跨 2 列，自动优先显示当前在线/加载的 llama.cpp 或 Ollama 模型） */}
+          {(() => {
+            const activeLocal =
+              llama.online && llama.model && llama.model !== "No model loaded" && !llama.model.startsWith("Router ready")
+                ? llama
+                : ol.online && ol.model && ol.model !== "No model loaded"
+                  ? ol
+                  : llama.online
+                    ? llama
+                    : ol;
+            return (
+              <VitalsCard
+                cardKey="gpu"
+                className="is-span-2"
+                title={isZh ? "显存与驻留" : "VRAM & MODEL"}
+                icon={<HardwareIcon />}
+                subtitle={
+                  hw.gpu_available
+                    ? `${hw.gpu_name}${activeLocal.model && activeLocal.model !== "No model loaded" && activeLocal.model !== "Unavailable" ? ` · ${activeLocal.model}` : ""}`
+                    : isZh
+                      ? "未检测到独立显卡"
+                      : "No discrete GPU"
+                }
+                figureValue={hw.gpu_available ? hw.vram_used_gb.toFixed(1) : "—"}
+                figureUnit={hw.gpu_available ? `/ ${hw.vram_total_gb.toFixed(0)} GB` : ""}
+                statusState={hw.gpu_available ? "active" : "offline"}
+                delta={
+                  isInferenceActive
+                    ? { text: "AI ACTIVE", positive: true, live: true }
+                    : hw.gpu_available
+                      ? { text: `${vramPct.toFixed(0)}% VRAM`, positive: vramPct < 85 }
+                      : { text: "OFFLINE" }
+                }
+                sparklineUnit="%"
+                stats={[
+                  {
+                    label: isZh ? "可用显存" : "Free VRAM",
+                    value: hw.gpu_available ? `${freeVramGb.toFixed(1)}G` : "—",
+                  },
+                  {
+                    label: isZh ? "上下文上限" : "Ctx Limit",
+                    value: activeLocal.context_size > 0 ? formatCompact(activeLocal.context_size) : "—",
+                  },
+                  hw.gpu_temperature_c !== null
+                    ? { label: isZh ? "核心温度" : "Temp", value: `${hw.gpu_temperature_c}°C` }
+                    : { label: isZh ? "GPU 负载" : "GPU Load", value: hw.gpu_available ? `${hw.gpu_usage.toFixed(0)}%` : "—" },
+                ]}
+                sparklineValues={vramSpark}
+                tintColor="var(--v-pink)"
+                isSelected={selectedCard === "gpu"}
+                onClick={() => setSelectedCard("gpu")}
+              />
+            );
+          })()}
 
           {/* 6. CPU · GPU · RAM 三联仪表盘卡片（跨 2 列，与 TOKEN VOLUME 等宽） */}
           <HostGaugesCard
@@ -331,20 +386,20 @@ export function VitalsOverview({
             subtitle={
               overlapTotal > 0
                 ? isZh
-                  ? `四端净汇总（已扣减本地代理重叠 ${formatCompact(overlapTotal)}）`
-                  : `All 4 net combined (${formatCompact(overlapTotal)} proxy overlap deduped)`
+                  ? `六端净汇总（已扣减本地代理重叠 ${formatCompact(overlapTotal)}）`
+                  : `All 6 net combined (${formatCompact(overlapTotal)} proxy overlap deduped)`
                 : isZh
-                  ? "Ollama · llama.cpp · Codex · Antigravity · Claude Code 五端统一汇总"
-                  : "All 5 Providers Combined"
+                  ? "Ollama · llama.cpp · Codex · Antigravity · Claude Code · OpenCode 六端汇总"
+                  : "All 6 Providers Combined"
             }
             figureValue={formatCompact(combTotal)}
             figureUnit="Tokens"
             statusState="active"
-            delta={{ text: isZh ? "5 数据源" : "5 SOURCES", positive: true }}
+            delta={{ text: isZh ? "6 数据源" : "6 SOURCES", positive: true }}
             sparklineUnit="Tokens"
             stats={[
               { label: "AG / Codex", value: `${formatCompact(agTotal)} / ${formatCompact(codexTotal)}` },
-              { label: "Claude Code", value: formatCompact(ccTotal) },
+              { label: "CC / OC", value: `${formatCompact(ccTotal)} / ${formatCompact(ocTotal)}` },
               { label: "Ollama / llama", value: `${formatCompact(olTotal)} / ${formatCompact(llamaTotal)}` },
             ]}
             sparklineValues={volumeSpark}

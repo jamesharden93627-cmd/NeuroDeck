@@ -433,3 +433,99 @@ class LlamaCollector(BaseCollector[ProviderSnapshot]):
             return {"ok": True, "model": model_name, "detail": "Model loaded"}
         except (httpx.HTTPError, ValueError) as exc:
             return {"ok": False, "model": model_name, "detail": f"Load failed: {type(exc).__name__}"}
+
+    async def list_slots(self) -> dict[str, object]:
+        """采集当前加载模型的并发 Slots 与 KV Cache / 投机解码实时状态。"""
+
+        try:
+            props_resp, models_resp = await asyncio.gather(
+                self._client.get("/props"),
+                self._client.get("/models"),
+            )
+            props_resp.raise_for_status()
+            props_payload: dict[str, Any] = props_resp.json()
+            models_data = models_resp.json().get("data", []) if models_resp.status_code == 200 else []
+        except (httpx.HTTPError, ValueError) as exc:
+            return {
+                "online": False,
+                "model": None,
+                "total_slots": 0,
+                "active_slots": 0,
+                "slots": [],
+                "detail": f"llama.cpp unavailable: {type(exc).__name__}",
+            }
+
+        is_router = str(props_payload.get("role") or "").lower() == "router"
+        loaded_model: str | None = None
+        if is_router and isinstance(models_data, list):
+            for item in models_data:
+                if isinstance(item, dict) and str(((item.get("status") or {}).get("value")) or "").lower() == "loaded":
+                    loaded_model = str(item.get("id") or "").strip() or None
+                    break
+            if loaded_model is None:
+                return {
+                    "online": True,
+                    "model": None,
+                    "total_slots": 0,
+                    "active_slots": 0,
+                    "slots": [],
+                    "detail": "No model currently loaded",
+                }
+        elif not is_router:
+            loaded_model = str(props_payload.get("model_alias") or "").strip() or None
+
+        try:
+            params = {"model": loaded_model} if (is_router and loaded_model) else None
+            slots_resp = await self._client.get("/slots", params=params)
+            slots_resp.raise_for_status()
+            raw_slots = slots_resp.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            return {
+                "online": True,
+                "model": loaded_model,
+                "total_slots": 0,
+                "active_slots": 0,
+                "slots": [],
+                "detail": f"Slots unavailable: {type(exc).__name__}",
+            }
+
+        if not isinstance(raw_slots, list):
+            raw_slots = []
+
+        parsed: list[dict[str, object]] = []
+        active_slots = 0
+        for item in raw_slots:
+            if not isinstance(item, dict):
+                continue
+            is_processing = bool(item.get("is_processing"))
+            if is_processing:
+                active_slots += 1
+            n_ctx = int(item.get("n_ctx") or 0)
+            n_prompt = int(item.get("n_prompt_tokens") or 0)
+            n_cache = int(item.get("n_prompt_tokens_cache") or 0)
+            n_processed = int(item.get("n_prompt_tokens_processed") or 0)
+            kv_used_pct = round(min(100.0, (n_prompt / n_ctx) * 100.0), 1) if n_ctx > 0 else 0.0
+            cache_hit_pct = round(min(100.0, (n_cache / n_prompt) * 100.0), 1) if n_prompt > 0 else 0.0
+            parsed.append(
+                {
+                    "id": int(item.get("id") or 0),
+                    "n_ctx": n_ctx,
+                    "is_processing": is_processing,
+                    "speculative": bool(item.get("speculative")),
+                    "id_task": int(item.get("id_task") or 0),
+                    "n_prompt_tokens": n_prompt,
+                    "n_prompt_tokens_cache": n_cache,
+                    "n_prompt_tokens_processed": n_processed,
+                    "kv_used_pct": kv_used_pct,
+                    "cache_hit_pct": cache_hit_pct,
+                }
+            )
+
+        return {
+            "online": True,
+            "model": loaded_model,
+            "total_slots": len(parsed),
+            "active_slots": active_slots,
+            "slots": parsed,
+            "detail": None,
+        }

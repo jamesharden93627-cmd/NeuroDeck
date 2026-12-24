@@ -200,6 +200,7 @@ export function useDashboard(range: TimeRange): DashboardState {
                   codex: payload.codex,
                   antigravity: payload.antigravity,
                   claude_code: payload.claude_code,
+                  opencode: payload.opencode,
                   codex_accounting: payload.codex_accounting,
                   antigravity_accounting: payload.antigravity_accounting,
                   claude_code_accounting: payload.claude_code_accounting,

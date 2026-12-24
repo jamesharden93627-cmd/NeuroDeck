@@ -91,3 +91,13 @@ export function ClaudeIcon(props: IconProps) {
     </svg>
   );
 }
+
+/** 功能：OpenCode 官方嵌套方块几何标志。 */
+export function OpenCodeIcon(props: IconProps) {
+  return (
+    <svg {...brandFill} {...props}>
+      <path fillRule="evenodd" clipRule="evenodd" d="M4 2h16v20H4V2Zm3.5 3.5v13h9v-13h-9Z" />
+      <rect x="9.5" y="10.5" width="5" height="6" opacity="0.65" />
+    </svg>
+  );
+}

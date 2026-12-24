@@ -25,9 +25,10 @@ from app.collectors.codex import CodexCollector
 from app.collectors.hardware import HardwareCollector
 from app.collectors.llama import LlamaCollector
 from app.collectors.ollama import OllamaCollector
+from app.collectors.opencode import OpenCodeCollector
 from app.core.config import settings
 from app.db.antigravity_analytics import query_antigravity_analytics
-from app.db.claude_code_analytics import query_claude_code_analytics
+from app.db.claude_code_analytics import query_claude_code_analytics, query_opencode_analytics
 from app.db.codex_analytics import query_codex_analytics
 from app.db.history import HistoryRange, HistoryRepository
 from app.db.operations import operations_csv, query_operations
@@ -84,6 +85,10 @@ dashboard_service = DashboardService(
     claude_code=ClaudeCodeCollector(
         settings.claude_home,
         settings.claude_tail_bytes,
+        history_repository=history_repository,
+    ),
+    opencode=OpenCodeCollector(
+        settings.opencode_db_path,
         history_repository=history_repository,
     ),
     history_repository=history_repository,
@@ -314,6 +319,15 @@ async def claude_code_analytics(
     return await asyncio.to_thread(query_claude_code_analytics, history_repository, time_range)
 
 
+@app.get("/api/analytics/opencode", response_model=None)
+async def opencode_analytics(
+    time_range: HistoryRange = Query(default="24H", alias="range"),
+) -> dict[str, object]:
+    """返回匿名 OpenCode 账本的模型（云端/本地）、工作区、会话和自然日分析。"""
+
+    return await asyncio.to_thread(query_opencode_analytics, history_repository, time_range)
+
+
 @app.get("/api/analytics/cost", response_model=None)
 async def cost_analytics(
     time_range: HistoryRange = Query(default="24H", alias="range"),
@@ -351,6 +365,7 @@ async def update_pricing_settings(payload: PricingConfig) -> dict[str, object]:
 @app.get("/api/analytics/operations", response_model=None)
 async def operations(
     time_range: HistoryRange = Query(default="24H", alias="range"),
+    source: Literal["", "ollama", "llama"] = "",
     model: str = Query(default="", max_length=256),
     status: Literal["", "completed", "failed", "cancelled", "unmetered", "incomplete"] = "",
     search: str = Query(default="", max_length=128),
@@ -359,14 +374,15 @@ async def operations(
     snapshot_id: int | None = Query(default=None, ge=0),
     format: Literal["json", "csv"] = "json",
 ) -> dict[str, object] | Response:
-    """请求运营看板：按相同筛选返回统计、模型排行、逐日用量和记录。"""
+    """请求运营看板：按相同筛选返回统计、模型排行、逐日用量和记录（支持按 Ollama / llama.cpp 筛选）。"""
 
     data = await asyncio.to_thread(query_operations, history_repository, time_range,
-                                  model, status, search.strip(), page, page_size, snapshot_id)
+                                  model, status, search.strip(), page, page_size, snapshot_id, source)
     # 兼容：使用标准附件响应，避免部分嵌入式浏览器不能下载 Blob URL。
     if format == "csv":
+        tag = source or "local"
         return Response(operations_csv(data["requests"]), media_type="text/csv; charset=utf-8",
-                        headers={"Content-Disposition": f'attachment; filename="neurodeck-ollama-{time_range}-page-{data["page"]}.csv"'})
+                        headers={"Content-Disposition": f'attachment; filename="neurodeck-{tag}-{time_range}-page-{data["page"]}.csv"'})
     return data
 
 
@@ -539,6 +555,13 @@ async def llama_models() -> dict[str, object]:
     """列出本机 llama-server 预设模型及其驻留状态。"""
 
     return await llama_collector.list_models()
+
+
+@app.get("/api/llama/slots")
+async def llama_slots() -> dict[str, object]:
+    """返回当前加载 llama-server 模型的并发 Slots 与 KV Cache 状态。"""
+
+    return await llama_collector.list_slots()
 
 
 @app.post("/api/llama/models/unload")

@@ -75,7 +75,7 @@ def _performance_series(
 def operations_csv(records: list[dict[str, object]]) -> str:
     """导出当前页匿名指标；保留未知值为空并转义外部模型名的表格公式前缀。"""
 
-    columns = ["request_id", "timestamp", "model", "endpoint", "status", "http_status",
+    columns = ["request_id", "source", "timestamp", "model", "endpoint", "status", "http_status",
                "input_tokens", "output_tokens", "duration_seconds", "tokens_per_second",
                "metric_precision", "error_type"]
     output = io.StringIO(newline="")
@@ -95,21 +95,59 @@ def operations_csv(records: list[dict[str, object]]) -> str:
 def query_operations(
     repository: HistoryRepository, time_range: HistoryRange, model: str = "",
     status: str = "", search: str = "", page: int = 1, page_size: int = 20,
-    snapshot_id: int | None = None,
+    snapshot_id: int | None = None, source: str = "",
 ) -> dict[str, object]:
-    """返回 Ollama 请求分析；未上报的耗时与用量保持为空，分页固定记录水位。"""
+    """返回本地推理代理（Ollama + llama.cpp）请求分析；未上报的耗时与用量保持为空，分页固定记录水位。"""
 
     now = datetime.now(timezone.utc)
     start = calendar_range_start(time_range, now)
+    norm_source = source.strip().lower()
+    if norm_source == "ollama":
+        source_cte = """
+            WITH events AS (
+                SELECT id, timestamp, request_id, endpoint, model, prompt_tokens,
+                    completion_tokens, total_duration_ns, prompt_eval_duration_ns,
+                    eval_duration_ns, tokens_per_second, status, http_status,
+                    metric_precision, error_type, 'ollama' AS source
+                FROM ollama_usage_events
+            )
+        """
+    elif norm_source == "llama":
+        source_cte = """
+            WITH events AS (
+                SELECT id, timestamp, request_id, endpoint, model, prompt_tokens,
+                    completion_tokens, total_duration_ns, prompt_eval_duration_ns,
+                    eval_duration_ns, tokens_per_second, status, http_status,
+                    metric_precision, error_type, 'llama' AS source
+                FROM llama_usage_events
+            )
+        """
+    else:
+        source_cte = """
+            WITH events AS (
+                SELECT id, timestamp, request_id, endpoint, model, prompt_tokens,
+                    completion_tokens, total_duration_ns, prompt_eval_duration_ns,
+                    eval_duration_ns, tokens_per_second, status, http_status,
+                    metric_precision, error_type, 'ollama' AS source
+                FROM ollama_usage_events
+                UNION ALL
+                SELECT id, timestamp, request_id, endpoint, model, prompt_tokens,
+                    completion_tokens, total_duration_ns, prompt_eval_duration_ns,
+                    eval_duration_ns, tokens_per_second, status, http_status,
+                    metric_precision, error_type, 'llama' AS source
+                FROM llama_usage_events
+            )
+        """
+
     with repository._connect() as connection:
         # 处理：锁定读取快照；翻页复用水位，避免新请求插入造成重复或漏行。
         connection.execute("BEGIN")
-        latest_id = connection.execute("SELECT COALESCE(MAX(id), 0) FROM ollama_usage_events").fetchone()[0]
+        latest_id = connection.execute(f"{source_cte} SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
         watermark = min(snapshot_id, latest_id) if snapshot_id is not None else latest_id
         base = "timestamp >= ? AND timestamp <= ? AND id <= ?"
         params: list[object] = [repository._serialize_time(start), repository._serialize_time(now), watermark]
         options = [row[0] for row in connection.execute(
-            f"SELECT DISTINCT model FROM ollama_usage_events WHERE {base} "
+            f"{source_cte} SELECT DISTINCT model FROM events WHERE {base} "
             "AND model <> '' ORDER BY model", params
         )]
         where = base
@@ -126,6 +164,7 @@ def query_operations(
         success = "status IN ('completed', 'unmetered')"
         timed = "status = 'completed' AND total_duration_ns > 0"
         summary = dict(connection.execute(f"""
+            {source_cte}
             SELECT COUNT(*) AS requests,
                 COALESCE(SUM({success}), 0) AS succeeded,
                 COALESCE(SUM(status = 'failed'), 0) AS failed,
@@ -136,30 +175,32 @@ def query_operations(
                 COALESCE(SUM(CASE WHEN {measured} THEN completion_tokens ELSE 0 END), 0) AS output_tokens,
                 AVG(CASE WHEN {timed} THEN total_duration_ns / 1e9 END) AS avg_duration_seconds,
                 COALESCE(SUM({timed}), 0) AS duration_samples
-            FROM ollama_usage_events WHERE {where}
+            FROM events WHERE {where}
         """, params).fetchone())
         summary["success_rate"] = summary["succeeded"] / summary["requests"] * 100 if summary["requests"] else None
         summary["p95_duration_seconds"] = None
         if summary["duration_samples"]:
             summary["p95_duration_seconds"] = connection.execute(
-                f"SELECT total_duration_ns / 1e9 FROM ollama_usage_events WHERE {where} AND {timed} "
+                f"{source_cte} SELECT total_duration_ns / 1e9 FROM events WHERE {where} AND {timed} "
                 "ORDER BY total_duration_ns LIMIT 1 OFFSET ?",
                 [*params, ceil(summary["duration_samples"] * .95) - 1],
             ).fetchone()[0]
 
         models = [dict(row) for row in connection.execute(f"""
+            {source_cte}
             SELECT model, COUNT(*) AS requests,
                 COALESCE(SUM({success}), 0) AS succeeded,
                 COALESCE(SUM(CASE WHEN {measured} THEN prompt_tokens + completion_tokens ELSE 0 END), 0) AS tokens
-            FROM ollama_usage_events WHERE {where}
+            FROM events WHERE {where}
             GROUP BY model ORDER BY tokens DESC, requests DESC, model LIMIT 10
         """, params)]
         # 口径：按本机自然日统计请求增量，补齐没有请求的日期，而不是累计快照。
         daily = {row["day"]: dict(row) for row in connection.execute(f"""
+            {source_cte}
             SELECT date(timestamp, 'localtime') AS day, COUNT(*) AS requests,
                 COALESCE(SUM(CASE WHEN {measured} THEN prompt_tokens ELSE 0 END), 0) AS input_tokens,
                 COALESCE(SUM(CASE WHEN {measured} THEN completion_tokens ELSE 0 END), 0) AS output_tokens
-            FROM ollama_usage_events WHERE {where} GROUP BY day ORDER BY day
+            FROM events WHERE {where} GROUP BY day ORDER BY day
         """, params)}
         series = []
         day = start.astimezone().date()
@@ -170,8 +211,9 @@ def query_operations(
 
         # 功能：只提取绘图所需数值，不读取或保存请求正文。
         performance_rows = [dict(row) for row in connection.execute(f"""
+            {source_cte}
             SELECT timestamp, status, total_duration_ns, eval_duration_ns, tokens_per_second
-            FROM ollama_usage_events WHERE {where}
+            FROM events WHERE {where}
             ORDER BY timestamp ASC, id ASC
         """, params)]
         performance_series = _performance_series(performance_rows, start, now, time_range)
@@ -179,16 +221,17 @@ def query_operations(
         page_count = max(1, ceil(summary["requests"] / page_size))
         page = min(page, page_count)
         requests = [dict(row) for row in connection.execute(f"""
-            SELECT request_id, timestamp, model, endpoint, status, http_status, metric_precision, error_type,
+            {source_cte}
+            SELECT request_id, source, timestamp, model, endpoint, status, http_status, metric_precision, error_type,
                 CASE WHEN {measured} THEN prompt_tokens END AS input_tokens,
                 CASE WHEN {measured} THEN completion_tokens END AS output_tokens,
                 CASE WHEN {timed} THEN total_duration_ns / 1e9 END AS duration_seconds,
                 CASE WHEN status = 'completed' AND eval_duration_ns > 0 THEN tokens_per_second END AS tokens_per_second
-            FROM ollama_usage_events WHERE {where}
+            FROM events WHERE {where}
             ORDER BY timestamp DESC, id DESC LIMIT ? OFFSET ?
         """, [*params, page_size, (page - 1) * page_size])]
 
-    return {"provider": "ollama", "range": time_range, "start": start.isoformat(),
+    return {"provider": norm_source or "all", "source": norm_source, "range": time_range, "start": start.isoformat(),
             "updated_at": now.isoformat(), "snapshot_id": watermark, "summary": summary,
             "models": models, "model_options": options, "series": series, "requests": requests,
             "performance_series": performance_series,

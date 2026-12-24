@@ -89,6 +89,7 @@ class TrendPoint(BaseModel):
     codex_tokens: int = 0
     antigravity_tokens: int = 0
     claude_code_tokens: int = 0
+    opencode_tokens: int = 0
     ollama_tokens_per_second: float = 0.0
     llama_tokens_per_second: float = 0.0
     cpu_usage: float = 0.0
@@ -180,6 +181,22 @@ class ClaudeCodeUsageEvent(BaseModel):
     total_tokens: int = 0
 
 
+class OpenCodeUsageEvent(BaseModel):
+    """一次从 OpenCode 本地 SQLite 提取的匿名 Token 用量事件（兼容云端与本地模型）。"""
+
+    timestamp: datetime = Field(default_factory=utc_now)
+    event_id: str
+    session_id: str
+    model: str = ""
+    runtime_kind: str = "cloud"  # "cloud" | "local"
+    workspace_label: str = ""
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cached_tokens: int = 0
+    reasoning_tokens: int = 0
+    total_tokens: int = 0
+
+
 class TokenVolumeBucket(BaseModel):
     """按小时或自然日聚合的供应商 Token 增量。"""
 
@@ -189,6 +206,7 @@ class TokenVolumeBucket(BaseModel):
     codex_tokens: int = 0
     antigravity_tokens: int = 0
     claude_code_tokens: int = 0
+    opencode_tokens: int = 0
 
 
 class TokenActivityPoint(BaseModel):
@@ -200,6 +218,7 @@ class TokenActivityPoint(BaseModel):
     codex_tokens: int = 0
     antigravity_tokens: int = 0
     claude_code_tokens: int = 0
+    opencode_tokens: int = 0
 
 
 class CodexUsageSummary(BaseModel):
@@ -272,6 +291,9 @@ class OverviewSnapshot(BaseModel):
     claude_code: ProviderSnapshot = Field(
         default_factory=lambda: ProviderSnapshot(provider="claude_code", online=False, status="offline")
     )
+    opencode: ProviderSnapshot = Field(
+        default_factory=lambda: ProviderSnapshot(provider="opencode", online=False, status="offline")
+    )
     codex_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     antigravity_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     claude_code_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
@@ -299,6 +321,9 @@ class RealtimeUpdate(BaseModel):
     claude_code: ProviderSnapshot = Field(
         default_factory=lambda: ProviderSnapshot(provider="claude_code", online=False, status="offline")
     )
+    opencode: ProviderSnapshot = Field(
+        default_factory=lambda: ProviderSnapshot(provider="opencode", online=False, status="offline")
+    )
     codex_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     antigravity_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
     claude_code_accounting: dict[str, AccountingSummary] = Field(default_factory=dict)
@@ -322,6 +347,7 @@ class RealtimeUpdate(BaseModel):
             codex=snapshot.codex,
             antigravity=snapshot.antigravity,
             claude_code=snapshot.claude_code,
+            opencode=snapshot.opencode,
             codex_accounting=snapshot.codex_accounting,
             antigravity_accounting=snapshot.antigravity_accounting,
             claude_code_accounting=snapshot.claude_code_accounting,

@@ -9,6 +9,7 @@ import {
   CodeIcon,
   HardwareIcon,
   ModelIcon,
+  OpenCodeIcon,
   OverviewIcon,
 } from "../icons/Icons";
 
@@ -66,6 +67,7 @@ export function VitalsHeader({
     { id: "codex", label: "Codex", icon: <CodeIcon /> },
     { id: "antigravity", label: "Antigravity", icon: <AntigravityIcon /> },
     { id: "claude_code", label: "Claude Code", icon: <ClaudeIcon /> },
+    { id: "opencode", label: "OpenCode", icon: <OpenCodeIcon /> },
     { id: "hardware", label: t("nav.hardware"), icon: <HardwareIcon /> },
   ];
 

@@ -14,7 +14,7 @@ interface TokenChartProps {
   ollamaSpeed: number;
   endTimestamp: string;
   startTimestamp?: string;
-  mode?: "overview" | "ollama" | "llama" | "codex" | "antigravity" | "claude_code";
+  mode?: "overview" | "ollama" | "llama" | "codex" | "antigravity" | "claude_code" | "opencode";
 }
 
 const timeFormatter = new Intl.DateTimeFormat(undefined, {
@@ -114,7 +114,9 @@ export function TokenChart({
           ? (point: TokenActivityPoint) => point.codex_tokens
           : mode === "claude_code"
             ? (point: TokenActivityPoint) => point.claude_code_tokens ?? 0
-            : (point: TokenActivityPoint) => point.antigravity_tokens ?? 0;
+            : mode === "opencode"
+              ? (point: TokenActivityPoint) => point.opencode_tokens ?? 0
+              : (point: TokenActivityPoint) => point.antigravity_tokens ?? 0;
 
     const detailValues = mode === "overview" ? [] : safe.map(detailSelect);
     const detailMin = detailValues.length ? Math.min(...detailValues) : 0;
@@ -152,7 +154,9 @@ export function TokenChart({
               ? (b.antigravity_tokens ?? 0)
               : mode === "claude_code"
                 ? (b.claude_code_tokens ?? 0)
-                : b.ollama_tokens + (b.llama_tokens ?? 0) + b.codex_tokens + (b.antigravity_tokens ?? 0) + (b.claude_code_tokens ?? 0),
+                : mode === "opencode"
+                  ? (b.opencode_tokens ?? 0)
+                  : b.ollama_tokens + (b.llama_tokens ?? 0) + b.codex_tokens + (b.antigravity_tokens ?? 0) + (b.claude_code_tokens ?? 0) + (b.opencode_tokens ?? 0),
     );
     const barCeiling = niceTokenCeiling(Math.max(0, ...bucketValues));
     const barSlotW = buckets.length > 0 ? width / buckets.length : width;
@@ -193,6 +197,7 @@ export function TokenChart({
       recorded: recordedTokenTotals(safe),
       recordedLlama: safe.at(-1)?.llama_tokens,
       recordedClaudeCode: safe.at(-1)?.claude_code_tokens,
+      recordedOpenCode: safe.at(-1)?.opencode_tokens,
       recordedAt: safe.at(-1)?.timestamp,
     };
   }, [activity, endTimestamp, mode, range, startTimestamp]);
@@ -208,8 +213,9 @@ export function TokenChart({
   const codexTotal = chart.recorded?.codex;
   const antigravityTotal = chart.recorded?.antigravity;
   const claudeCodeTotal = chart.recorded ? (chart.recordedClaudeCode ?? 0) : undefined;
+  const opencodeTotal = chart.recorded ? (chart.recordedOpenCode ?? 0) : undefined;
   const total = chart.recorded
-    ? chart.recorded.ollama + (llamaTotal ?? 0) + chart.recorded.codex + (chart.recorded.antigravity ?? 0) + (claudeCodeTotal ?? 0)
+    ? chart.recorded.ollama + (llamaTotal ?? 0) + chart.recorded.codex + (chart.recorded.antigravity ?? 0) + (claudeCodeTotal ?? 0) + (opencodeTotal ?? 0)
     : undefined;
   const displayTotal = (value: number | undefined) => value === undefined ? "—" : formatCompact(value);
   const rangeLabel = range === "24H" ? t("common.today") : range;
@@ -219,9 +225,10 @@ export function TokenChart({
   const isCodex = mode === "codex";
   const isAntigravity = mode === "antigravity";
   const isClaudeCode = mode === "claude_code";
-  const providerName = isOllama ? "OLLAMA" : isLlama ? "LLAMA.CPP" : isCodex ? "CODEX" : isClaudeCode ? "CLAUDE CODE" : "ANTIGRAVITY";
-  const providerTotal = isOllama ? ollamaTotal : isLlama ? llamaTotal : isCodex ? codexTotal : isClaudeCode ? claudeCodeTotal : antigravityTotal;
-  const providerLabel = isOllama ? "Ollama" : isLlama ? "llama.cpp" : isCodex ? "Codex" : isClaudeCode ? "Claude Code" : "Antigravity";
+  const isOpenCode = mode === "opencode";
+  const providerName = isOllama ? "OLLAMA" : isLlama ? "LLAMA.CPP" : isCodex ? "CODEX" : isClaudeCode ? "CLAUDE CODE" : isOpenCode ? "OPENCODE" : "ANTIGRAVITY";
+  const providerTotal = isOllama ? ollamaTotal : isLlama ? llamaTotal : isCodex ? codexTotal : isClaudeCode ? claudeCodeTotal : isOpenCode ? opencodeTotal : antigravityTotal;
+  const providerLabel = isOllama ? "Ollama" : isLlama ? "llama.cpp" : isCodex ? "Codex" : isClaudeCode ? "Claude Code" : isOpenCode ? "OpenCode" : "Antigravity";
   const heading = isOverview
     ? t("chart.tokenActivity")
     : t("chart.providerActivity", { provider: providerLabel });

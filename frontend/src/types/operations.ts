@@ -1,5 +1,6 @@
 export interface RequestRecord {
   request_id: string;
+  source?: "ollama" | "llama" | string;
   timestamp: string;
   model: string;
   endpoint: string;

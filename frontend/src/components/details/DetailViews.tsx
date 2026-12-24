@@ -11,6 +11,7 @@ import { AntigravityAnalytics } from "./AntigravityAnalytics";
 import { ClaudeCodeAnalytics } from "./ClaudeCodeAnalytics";
 import { CodexAnalytics } from "./CodexAnalytics";
 import { HardwareLiveGrid } from "./HardwareLiveGrid";
+import { LlamaSlotsPanel } from "./LlamaSlotsPanel";
 import { OllamaCockpit } from "./OllamaCockpit";
 import { OllamaModelsPanel } from "./OllamaModelsPanel";
 import { OllamaRequestsTable } from "./OllamaRequestsTable";
@@ -418,6 +419,7 @@ export function LlamaDetail({ snapshot, history, tokenActivity, range, activityL
         </div>
       </div>
 
+      <LlamaSlotsPanel refreshSignal={`${llama.model}-${llama.status}-${llama.inflight_requests}`} />
       <OllamaModelsPanel provider="llama" proxyStatus={proxyStatus} refreshSignal={`${llama.model}-${llama.status}-${llama.context_size}`} />
     </>
   );
@@ -687,7 +689,7 @@ export function ClaudeCodeDetail({ snapshot, tokenActivity, range, activityLoadi
         ]}
       />
 
-      <ClaudeCodeAnalytics range={range} />
+      <ClaudeCodeAnalytics range={range} provider="claude_code" />
       <div className="detail-content-grid">
         <TokenChart
           mode="claude_code"
@@ -695,6 +697,116 @@ export function ClaudeCodeDetail({ snapshot, tokenActivity, range, activityLoadi
           range={range}
           loading={activityLoading}
           ollamaSpeed={snapshot.ollama.tokens_per_second}
+          endTimestamp={snapshot.timestamp}
+          startTimestamp={snapshot.range_starts?.[range]}
+        />
+        <SignalsTable signals={signals} />
+      </div>
+    </>
+  );
+}
+
+/** 功能：只读解析 OpenCode 本地 SQLite，展示云端/本地模型拆分、缓存命中与项目/会话下钻。 */
+export function OpenCodeDetail({ snapshot, tokenActivity, range, activityLoading, onNavigate }: DetailProps) {
+  const { t, i18n } = useTranslation();
+  const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
+  const oc = snapshot.opencode;
+  const rangeTotal = oc ? getRangeTokenTotal(oc, range) : 0;
+  const rangeUsage = oc
+    ? getRangeUsage(oc, range)
+    : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
+  const rangeLabel = range === "24H" ? t("common.today") : range;
+  const cacheRatio = formatPercent(rangeUsage.cached_tokens, rangeUsage.cached_tokens + rangeUsage.input_tokens);
+  const signals = snapshot.recent_signals.filter((signal) => signal.source === "OPENCODE");
+  const isLocal = Boolean(oc?.detail?.toLowerCase().includes("local"));
+
+  return (
+    <>
+      <DetailHero
+        eyebrow="OpenCode Provider"
+        title={oc?.model || "OpenCode"}
+        detail={
+          isZh
+            ? `只读解析 ~/.local/share/opencode/opencode.db（云端 API + 本地 llama.cpp/Ollama 统一追踪），今日 ${oc?.sessions_today ?? 0} 个活跃会话`
+            : oc?.detail ?? "Read-only ~/.local/share/opencode/opencode.db telemetry (cloud + local)"
+        }
+        online={Boolean(oc?.online)}
+        status={oc?.status || "offline"}
+        onNavigate={onNavigate}
+        badge={
+          oc?.online ? (
+            <span className={`cc-inline-tag is-${isLocal ? "local" : "cloud"}`}>
+              {isLocal ? (isZh ? "本地模型" : "LOCAL MODEL") : isZh ? "云端模型" : "CLOUD MODEL"}
+            </span>
+          ) : null
+        }
+      >
+        <div className="proxy-card">
+          <span className="eyeline">{isZh ? `${rangeLabel} 累计 Token` : `${rangeLabel} Usage`}</span>
+          <strong title={`${rangeTotal.toLocaleString()} Token`}>
+            {formatCompact(rangeTotal)} ({rangeLabel})
+          </strong>
+          <small>
+            {oc && oc.last_tokens_per_second > 0
+              ? isZh
+                ? `最近生成速率 ${oc.last_tokens_per_second.toFixed(1)} tok/s · 零侵入只读 SQLite`
+                : `Last speed ${oc.last_tokens_per_second.toFixed(1)} tok/s · Read-only SQLite`
+              : isZh
+                ? "零侵入只读 SQLite（不存储正文）"
+                : "Read-only SQLite metadata (content never stored)"}
+          </small>
+        </div>
+      </DetailHero>
+
+      <MetricGrid
+        items={[
+          {
+            label: isZh ? `${rangeLabel} 累计 Token` : `${rangeLabel} Total Tokens`,
+            value: formatCompact(rangeTotal),
+            exactValue: rangeTotal,
+            detail: isZh ? "云端 + 本地全量汇总" : "Cloud + local combined",
+          },
+          {
+            label: isZh ? "输入 Token" : "Input Tokens",
+            value: formatCompact(rangeUsage.input_tokens),
+            exactValue: rangeUsage.input_tokens,
+            detail: isZh ? `${rangeLabel} 共 ${rangeUsage.exact_completions} 次回复` : `${rangeUsage.exact_completions} turns`,
+          },
+          {
+            label: isZh ? "输出 Token" : "Output Tokens",
+            value: formatCompact(rangeUsage.output_tokens),
+            exactValue: rangeUsage.output_tokens,
+            detail: isZh ? `${rangeLabel} 共 ${rangeUsage.interactions} 个会话` : `${rangeUsage.interactions} sessions`,
+          },
+          {
+            label: isZh ? "缓存 Token" : "Cached Tokens",
+            value: formatCompact(rangeUsage.cached_tokens),
+            exactValue: rangeUsage.cached_tokens,
+            detail: isZh ? `缓存占比 ${cacheRatio.toFixed(1)}%` : `${cacheRatio.toFixed(1)}% cache ratio`,
+          },
+          {
+            label: isZh ? "推理思考" : "Reasoning Tokens",
+            value: formatCompact(rangeUsage.reasoning_tokens),
+            exactValue: rangeUsage.reasoning_tokens,
+            detail: isZh ? "思考过程输出" : "Reasoning output",
+          },
+          {
+            label: isZh ? "昨日 Token" : "Yesterday",
+            value: formatCompact(oc?.previous_day_tokens ?? 0),
+            exactValue: oc?.previous_day_tokens ?? 0,
+            detail: isZh ? "本地自然日" : "Local calendar day",
+          },
+        ]}
+      />
+
+      <ClaudeCodeAnalytics range={range} provider="opencode" />
+      <div className="detail-content-grid">
+        <TokenChart
+          mode="opencode"
+          activity={tokenActivity}
+          range={range}
+          loading={activityLoading}
+          ollamaSpeed={oc?.last_tokens_per_second ?? 0}
           endTimestamp={snapshot.timestamp}
           startTimestamp={snapshot.range_starts?.[range]}
         />

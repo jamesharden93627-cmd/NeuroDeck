@@ -85,16 +85,26 @@ export function HudView({
   }, [onExit]);
 
   const ol = snapshot.ollama;
+  const llama = snapshot.llama;
   const codex = snapshot.codex;
   const ag = snapshot.antigravity;
   const cc = snapshot.claude_code;
   const hw = snapshot.hardware;
 
-  const isStreaming = ol.inflight_requests > 0 || ol.tokens_per_second > 0;
-  const isEstimated = ol.metric_precision === "estimated" && ol.inflight_requests > 0;
+  // 优先展示正在推理或在线的本地引擎（llama.cpp / Ollama）
+  const llamaStreaming = Boolean(llama && (llama.inflight_requests > 0 || llama.tokens_per_second > 0));
+  const olStreaming = ol.inflight_requests > 0 || ol.tokens_per_second > 0;
+  const useLlamaPrimary = Boolean(
+    llama && (llamaStreaming || (!olStreaming && llama.online && !ol.online))
+  );
+  const activeLocal = useLlamaPrimary && llama ? llama : ol;
+  const activeLocalProvider: "ollama" | "llama" = useLlamaPrimary ? "llama" : "ollama";
 
-  const refreshKey = `${ol.completed_requests_today ?? 0}-${ol.inflight_requests}`;
-  const { requests } = useOllamaRequests(refreshKey, 20);
+  const isStreaming = activeLocal.inflight_requests > 0 || activeLocal.tokens_per_second > 0;
+  const isEstimated = activeLocal.metric_precision === "estimated" && activeLocal.inflight_requests > 0;
+
+  const refreshKey = `${activeLocal.completed_requests_today ?? 0}-${activeLocal.inflight_requests}`;
+  const { requests } = useOllamaRequests(refreshKey, 20, activeLocalProvider);
 
   // 实时 1s 速率缓冲
   const [liveBuffer, setLiveBuffer] = useState<SpeedSample[]>([]);
@@ -103,15 +113,17 @@ export function HudView({
     if (!snapshot.timestamp || snapshot.timestamp === lastTsRef.current) return;
     lastTsRef.current = snapshot.timestamp;
     setLiveBuffer((prev) => {
-      const next = [...prev, { label: shortTime(snapshot.timestamp), value: Number(ol.tokens_per_second ?? 0) }];
+      const next = [...prev, { label: shortTime(snapshot.timestamp), value: Number(activeLocal.tokens_per_second ?? 0) }];
       return next.length > 60 ? next.slice(-60) : next;
     });
-  }, [snapshot.timestamp, ol.tokens_per_second]);
+  }, [snapshot.timestamp, activeLocal.tokens_per_second]);
 
   const { curveSamples, curveMode } = useMemo<{
     curveSamples: SpeedSample[];
     curveMode: "live" | "requests" | "history";
   }>(() => {
+    const readSpeed = (p: TrendPoint) =>
+      (useLlamaPrimary ? p.llama_tokens_per_second : p.ollama_tokens_per_second) ?? 0;
     if (isStreaming || liveBuffer.some((s) => s.value > 0)) {
       const padded =
         liveBuffer.length >= 12
@@ -119,7 +131,7 @@ export function HudView({
           : [
               ...history.slice(-(24 - liveBuffer.length)).map((p) => ({
                 label: shortTime(p.timestamp),
-                value: p.ollama_tokens_per_second ?? 0,
+                value: readSpeed(p),
               })),
               ...liveBuffer,
             ];
@@ -127,7 +139,7 @@ export function HudView({
     }
     const reqSamples: SpeedSample[] = [...requests]
       .reverse()
-      .filter((r) => typeof r.tokens_per_second === "number" && r.tokens_per_second > 0)
+      .filter((r) => typeof r.tokens_per_second === "number" && r.tokens_per_second > 0 && r.tokens_per_second <= 2000)
       .slice(-20)
       .map((r) => ({
         label: shortTime(r.timestamp),
@@ -137,31 +149,33 @@ export function HudView({
     if (reqSamples.length >= 2) return { curveSamples: reqSamples, curveMode: "requests" };
     const histTail = history.slice(-36).map((p) => ({
       label: shortTime(p.timestamp),
-      value: p.ollama_tokens_per_second ?? 0,
+      value: readSpeed(p),
     }));
     return {
       curveSamples: histTail.length >= 2 ? histTail : [{ label: "--", value: 0 }, { label: "--", value: 0 }],
       curveMode: "history",
     };
-  }, [isStreaming, liveBuffer, history, requests]);
+  }, [isStreaming, liveBuffer, history, requests, useLlamaPrimary]);
 
   const peakSpeed = Math.max(
     0,
-    ol.tokens_per_second,
-    ol.last_tokens_per_second,
-    ...curveSamples.map((s) => s.value),
+    ...[
+      activeLocal.tokens_per_second,
+      activeLocal.last_tokens_per_second,
+      ...curveSamples.map((s) => s.value),
+    ].filter((v) => Number.isFinite(v) && v >= 0 && v <= 2000),
   );
-  const nonZeroSpeeds = curveSamples.filter((s) => s.value > 0).map((s) => s.value);
+  const nonZeroSpeeds = curveSamples.filter((s) => s.value > 0 && s.value <= 2000).map((s) => s.value);
   const avgSpeed = nonZeroSpeeds.length > 0 ? nonZeroSpeeds.reduce((a, b) => a + b, 0) / nonZeroSpeeds.length : 0;
 
-  const gaugeMax = Math.max(80, Math.ceil((Math.max(peakSpeed, 60) * 1.2) / 20) * 20);
-  const displaySpeed = isStreaming ? ol.tokens_per_second : 0;
+  const gaugeMax = Math.min(500, Math.max(80, Math.ceil((Math.max(peakSpeed, 60) * 1.2) / 20) * 20));
+  const displaySpeed = isStreaming ? activeLocal.tokens_per_second : 0;
   const arcPath = describeArc(ARC_CX, ARC_CY, ARC_R, ARC_START, ARC_END);
   const arcLen = (ARC_SWEEP / 360) * 2 * Math.PI * ARC_R;
   const arcOffset = arcLen * (1 - Math.min(1, Math.max(0, displaySpeed / gaugeMax)));
   const lastMarker =
-    !isStreaming && ol.last_tokens_per_second > 0
-      ? polar(ARC_CX, ARC_CY, ARC_R, ARC_START + Math.min(1, ol.last_tokens_per_second / gaugeMax) * ARC_SWEEP)
+    !isStreaming && activeLocal.last_tokens_per_second > 0
+      ? polar(ARC_CX, ARC_CY, ARC_R, ARC_START + Math.min(1, activeLocal.last_tokens_per_second / gaugeMax) * ARC_SWEEP)
       : null;
 
   // 曲线计算
@@ -185,19 +199,21 @@ export function HudView({
     : "";
   const avgY = avgSpeed > 0 ? padT + (1 - Math.min(1, avgSpeed / curveMax)) * plotH : null;
 
-  // 四端 Token（扣减 Ollama 与 Claude Code 本地代理重叠部分）
+  // 五端 Token（扣减 Ollama 与 Claude Code 本地代理重叠部分）
   const olTotal = getRangeTokenTotal(ol, range);
+  const llamaTotal = llama ? getRangeTokenTotal(llama, range) : 0;
   const codexTotal = getRangeTokenTotal(codex, range);
   const agTotal = getRangeTokenTotal(ag, range);
   const ccTotal = cc ? getRangeTokenTotal(cc, range) : 0;
   const overlapTotal = snapshot.token_overlap?.[range] ?? 0;
-  const combined = Math.max(0, olTotal + codexTotal + agTotal + ccTotal - overlapTotal);
-  const safeDiv = Math.max(1, olTotal + codexTotal + agTotal + ccTotal);
+  const combined = Math.max(0, olTotal + llamaTotal + codexTotal + agTotal + ccTotal - overlapTotal);
+  const safeDiv = Math.max(1, olTotal + llamaTotal + codexTotal + agTotal + ccTotal);
 
   const providers = [
     { key: "ag", name: "Antigravity", model: ag.model || "Gemini", tokens: agTotal, color: "#f59e0b" },
     { key: "codex", name: "Codex", model: codex.model || "Codex", tokens: codexTotal, color: "#a855f7" },
     { key: "cc", name: "Claude Code", model: cc?.model || "Claude", tokens: ccTotal, color: "#fb7185" },
+    { key: "llama", name: "llama.cpp", model: llama?.model || "Local", tokens: llamaTotal, color: "#10b981" },
     { key: "ollama", name: "Ollama", model: ol.model || "Local", tokens: olTotal, color: "#06b6d4" },
   ];
 
@@ -269,8 +285,8 @@ export function HudView({
             <i />
             {connection.toUpperCase()}
           </span>
-          <span className="hud-model-pill" title={ol.model}>
-            {ol.model || (isZh ? "等待模型加载" : "No model loaded")}
+          <span className="hud-model-pill" title={activeLocal.model}>
+            {activeLocal.model || (isZh ? "等待模型加载" : "No model loaded")}
           </span>
         </div>
 
@@ -309,9 +325,9 @@ export function HudView({
           <article className="hud-card hud-gauge-card">
             <div className="hud-card-head">
               <span>{isZh ? "生成速度 · TOKEN SPEED" : "TOKEN SPEED"}</span>
-              <span className={`cockpit-pill ${isStreaming ? "is-live" : ol.online ? "is-idle" : "is-offline"}`}>
+              <span className={`cockpit-pill ${isStreaming ? "is-live" : activeLocal.online ? "is-idle" : "is-offline"}`}>
                 <span className="cockpit-pill-dot" />
-                {isStreaming ? (isZh ? "生成中" : "LIVE") : ol.online ? (isZh ? "待命" : "IDLE") : (isZh ? "离线" : "OFF")}
+                {isStreaming ? (isZh ? "生成中" : "LIVE") : activeLocal.online ? (isZh ? "待命" : "IDLE") : (isZh ? "离线" : "OFF")}
               </span>
             </div>
 
@@ -347,9 +363,9 @@ export function HudView({
                 <span>TOKENS / SEC</span>
                 <small>
                   {isStreaming
-                    ? `~${formatCompact(ol.live_output_tokens)} tok`
-                    : ol.last_tokens_per_second > 0
-                      ? `${isZh ? "上次" : "LAST"} ${ol.last_tokens_per_second.toFixed(1)} T/s`
+                    ? `~${formatCompact(activeLocal.live_output_tokens)} tok`
+                    : activeLocal.last_tokens_per_second > 0
+                      ? `${isZh ? "上次" : "LAST"} ${activeLocal.last_tokens_per_second.toFixed(1)} T/s`
                       : "PROXY :11435"}
                 </small>
               </div>
@@ -366,7 +382,7 @@ export function HudView({
               </div>
               <div>
                 <span>{isZh ? "并发" : "In-flight"}</span>
-                <strong>{ol.inflight_requests}</strong>
+                <strong>{activeLocal.inflight_requests}</strong>
               </div>
             </div>
           </article>

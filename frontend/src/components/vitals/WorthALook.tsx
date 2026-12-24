@@ -55,6 +55,9 @@ function classifySignal(signal: SignalEvent): {
   if (text.includes("codex")) {
     return { tag: "Codex", pillClass: "is-token", category: "token", targetCardKey: "codex" };
   }
+  if (signal.source.toLowerCase() === "llama" || text.includes("llama")) {
+    return { tag: "llama.cpp", pillClass: "is-model", category: "model", targetCardKey: "llama" };
+  }
   if (text.includes("model") || text.includes("inference") || text.includes("ollama")) {
     return { tag: "Ollama", pillClass: "is-model", category: "model", targetCardKey: "ollama" };
   }

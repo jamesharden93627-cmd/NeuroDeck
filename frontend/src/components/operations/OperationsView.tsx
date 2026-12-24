@@ -222,7 +222,7 @@ function RequestDetailDrawer({
 export function OperationsView({ range, onNavigate }: OperationsViewProps) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
-  const [filters, setFilters] = useState({ model: "", status: "", search: "" });
+  const [filters, setFilters] = useState({ source: "", model: "", status: "", search: "" });
   const [draft, setDraft] = useState(filters);
   const [pagination, setPagination] = useState<{ page: number; snapshot?: number }>({ page: 1 });
   const [revision, setRevision] = useState(0);
@@ -252,7 +252,7 @@ export function OperationsView({ range, onNavigate }: OperationsViewProps) {
   const summary = data?.summary;
   const totalTokens = summary ? summary.input_tokens + summary.output_tokens : 0;
   const maxDaily = Math.max(1, ...(data?.series.map((point) => point.input_tokens + point.output_tokens) ?? []));
-  const hasFilters = Boolean(filters.model || filters.status || filters.search);
+  const hasFilters = Boolean(filters.source || filters.model || filters.status || filters.search);
   const isZeroState = Boolean(summary && summary.requests === 0 && !hasFilters);
 
   function refresh() {
@@ -306,6 +306,14 @@ export function OperationsView({ range, onNavigate }: OperationsViewProps) {
         }}
       >
         <label>
+          {isZh ? "引擎" : "Engine"}
+          <select value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })}>
+            <option value="">{isZh ? "全部引擎" : "All engines"}</option>
+            <option value="llama">llama.cpp</option>
+            <option value="ollama">Ollama</option>
+          </select>
+        </label>
+        <label>
           {t("operations.model")}
           <select value={draft.model} onChange={(event) => setDraft({ ...draft, model: event.target.value })}>
             <option value="">{t("operations.allModels")}</option>
@@ -347,7 +355,7 @@ export function OperationsView({ range, onNavigate }: OperationsViewProps) {
           type="button"
           className="ops-button"
           onClick={() => {
-            const empty = { model: "", status: "", search: "" };
+            const empty = { source: "", model: "", status: "", search: "" };
             setDraft(empty);
             setFilters(empty);
             refresh();
@@ -529,6 +537,18 @@ export function OperationsView({ range, onNavigate }: OperationsViewProps) {
                             </time>
                           </td>
                           <td className="ops-model" title={request.model}>
+                            {request.source ? (
+                              <span
+                                className="omc-badge"
+                                style={{
+                                  marginRight: "6px",
+                                  borderColor: request.source === "llama" ? "rgba(16, 185, 129, 0.45)" : "rgba(6, 182, 212, 0.45)",
+                                  color: request.source === "llama" ? "#10b981" : "#06b6d4",
+                                }}
+                              >
+                                {request.source === "llama" ? "llama.cpp" : "Ollama"}
+                              </span>
+                            ) : null}
                             {request.model || "—"}
                           </td>
                           <td>

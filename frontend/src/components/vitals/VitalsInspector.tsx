@@ -4,10 +4,10 @@ import { useCodexAnalytics } from "../../hooks/useCodexAnalytics";
 import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatDuration, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
-import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon } from "../icons/Icons";
+import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon, OpenCodeIcon } from "../icons/Icons";
 
 interface VitalsInspectorProps {
-  selectedKey: "antigravity" | "codex" | "ollama" | "llama" | "claude_code" | "gpu" | "host" | "volume" | string;
+  selectedKey: "antigravity" | "codex" | "ollama" | "llama" | "claude_code" | "opencode" | "gpu" | "host" | "volume" | string;
   snapshot: OverviewSnapshot;
   range: TimeRange;
   history: TrendPoint[];
@@ -272,6 +272,80 @@ export function VitalsInspector({
     ];
 
     waveformValues = history.map((p) => p.claude_code_tokens ?? 0);
+  } else if (selectedKey === "opencode") {
+    tintColor = "#38bdf8";
+    targetView = "opencode";
+    const oc = snapshot.opencode;
+    const total = oc ? getRangeTokenTotal(oc, range) : 0;
+    const usage = oc
+      ? getRangeUsage(oc, range)
+      : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
+    const isLocal = Boolean(oc?.detail?.toLowerCase().includes("local"));
+
+    title = "OpenCode";
+    subtitle = `${oc?.model || "OpenCode"} · ${oc?.online ? (isLocal ? (isZh ? "本地模型" : "Local Model") : (isZh ? "云端模型" : "Cloud Model")) : (isZh ? "未检测到账本" : "Offline")}`;
+    icon = <OpenCodeIcon style={{ color: "#38bdf8" }} />;
+    targetAction = isZh ? "进入 OpenCode 账本" : "View OpenCode Ledger";
+    sessionHeadTitle = isZh ? "近期 OpenCode 活动" : "Recent OpenCode Activity";
+
+    const cacheHitRate = ((usage.cached_tokens / Math.max(1, usage.input_tokens + usage.cached_tokens)) * 100).toFixed(1);
+    stats = [
+      {
+        label: isZh ? `${range} 累计 Token` : `${range} Total Tokens`,
+        value: formatCompact(total),
+        sub: isZh ? `${usage.exact_completions} 次回复 · ${usage.interactions} 会话` : `${usage.exact_completions} turns · ${usage.interactions} sess`,
+      },
+      {
+        label: isZh ? "输入 Token" : "Input Tokens",
+        value: formatCompact(usage.input_tokens),
+        sub: isZh ? "新增 Prompt 输入" : "Uncached prompt input",
+      },
+      {
+        label: isZh ? "生成输出 Token" : "Output Tokens",
+        value: formatCompact(usage.output_tokens),
+        sub:
+          oc && oc.last_tokens_per_second > 0
+            ? isZh
+              ? `上次速率 ${oc.last_tokens_per_second.toFixed(1)} T/s`
+              : `Last ${oc.last_tokens_per_second.toFixed(1)} T/s`
+            : isZh
+              ? "代码与回复输出"
+              : "Generated output",
+      },
+      {
+        label: isZh ? "缓存读取 Token" : "Cached Tokens",
+        value: formatCompact(usage.cached_tokens),
+        sub: isZh ? `缓存命中率 ${cacheHitRate}%` : `${cacheHitRate}% cache hit`,
+      },
+    ];
+
+    const sum = usage.input_tokens + usage.output_tokens + usage.cached_tokens || 1;
+    breakdownTitle = isZh ? "Token 构成分布" : "Token Breakdown";
+    breakdownTotalStr = `${formatCompact(total)} Tokens`;
+    slices = [
+      {
+        label: isZh ? "输入 Token" : "Input Tokens",
+        amount: usage.input_tokens,
+        formattedAmount: usage.input_tokens.toLocaleString(),
+        percent: Math.round((usage.input_tokens / sum) * 100),
+        color: "#3b82f6",
+      },
+      {
+        label: isZh ? "生成输出" : "Output Tokens",
+        amount: usage.output_tokens,
+        formattedAmount: usage.output_tokens.toLocaleString(),
+        percent: Math.round((usage.output_tokens / sum) * 100),
+        color: "#38bdf8",
+      },
+      {
+        label: isZh ? "缓存读取" : "Cached Tokens",
+        amount: usage.cached_tokens,
+        formattedAmount: usage.cached_tokens.toLocaleString(),
+        percent: Math.round((usage.cached_tokens / sum) * 100),
+        color: "#a855f7",
+      },
+    ];
+    waveformValues = history.map((p) => p.opencode_tokens ?? 0);
   } else if (selectedKey === "ollama") {
     tintColor = "var(--v-cyan)";
     targetView = "ollama";
@@ -612,21 +686,23 @@ export function VitalsInspector({
     tintColor = "var(--v-blue)";
     targetView = "operations";
     const olTotal = getRangeTokenTotal(snapshot.ollama, range);
+    const llamaTotal = snapshot.llama ? getRangeTokenTotal(snapshot.llama, range) : 0;
     const codexTotal = getRangeTokenTotal(snapshot.codex, range);
     const agTotal = getRangeTokenTotal(snapshot.antigravity, range);
     const ccTotal = snapshot.claude_code ? getRangeTokenTotal(snapshot.claude_code, range) : 0;
+    const ocTotal = snapshot.opencode ? getRangeTokenTotal(snapshot.opencode, range) : 0;
     const overlapTotal = snapshot.token_overlap?.[range] ?? 0;
-    const combTotal = Math.max(0, olTotal + codexTotal + agTotal + ccTotal - overlapTotal);
-    const shareDenom = Math.max(1, olTotal + codexTotal + agTotal + ccTotal);
+    const combTotal = Math.max(0, olTotal + llamaTotal + codexTotal + agTotal + ccTotal + ocTotal - overlapTotal);
+    const shareDenom = Math.max(1, olTotal + llamaTotal + codexTotal + agTotal + ccTotal + ocTotal);
 
     title = isZh ? "统一 Token 产出账本" : "Unified Token Output Ledger";
     subtitle =
       overlapTotal > 0
         ? isZh
-          ? `四端净汇总 · 已扣减本地代理重叠 ${formatCompact(overlapTotal)}`
-          : `Net 4-engine total · ${formatCompact(overlapTotal)} proxy overlap deduped`
+          ? `六端净汇总 · 已扣减本地代理重叠 ${formatCompact(overlapTotal)}`
+          : `Net 6-engine total · ${formatCompact(overlapTotal)} proxy overlap deduped`
         : isZh
-          ? "四端模型跨源聚合统计"
+          ? "六端模型跨源聚合统计"
           : "Multi-provider telemetry aggregation";
     icon = (
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#3b82f6" strokeWidth="2">
@@ -634,23 +710,20 @@ export function VitalsInspector({
       </svg>
     );
     targetAction = isZh ? "查看全量请求" : "View Requests";
-    sessionHeadTitle = isZh ? "四端贡献流水分布" : "Provider Contribution Stream";
+    sessionHeadTitle = isZh ? "六端贡献流水分布" : "Provider Contribution Stream";
 
     const olPct = combTotal > 0 ? Math.round((olTotal / shareDenom) * 100) : 0;
+    const llamaPct = combTotal > 0 ? Math.round((llamaTotal / shareDenom) * 100) : 0;
     const codexPct = combTotal > 0 ? Math.round((codexTotal / shareDenom) * 100) : 0;
     const agPct = combTotal > 0 ? Math.round((agTotal / shareDenom) * 100) : 0;
     const ccPct = combTotal > 0 ? Math.round((ccTotal / shareDenom) * 100) : 0;
+    const ocPct = combTotal > 0 ? Math.round((ocTotal / shareDenom) * 100) : 0;
 
     stats = [
       {
-        label: "Antigravity",
-        value: formatCompact(agTotal),
-        sub: `${agPct}% ${isZh ? "全局占比" : "share"}`,
-      },
-      {
-        label: "Codex",
-        value: formatCompact(codexTotal),
-        sub: `${codexPct}% ${isZh ? "全局占比" : "share"}`,
+        label: "Antigravity / Codex",
+        value: `${formatCompact(agTotal)} / ${formatCompact(codexTotal)}`,
+        sub: `${agPct + codexPct}% ${isZh ? "云端 IDE 占比" : "cloud IDE"}`,
       },
       {
         label: "Claude Code",
@@ -658,13 +731,18 @@ export function VitalsInspector({
         sub: `${ccPct}% ${isZh ? "全局占比" : "share"}`,
       },
       {
-        label: "Ollama",
-        value: formatCompact(olTotal),
-        sub: `${olPct}% ${isZh ? "全局占比" : "share"}`,
+        label: "OpenCode",
+        value: formatCompact(ocTotal),
+        sub: `${ocPct}% ${isZh ? "全局占比" : "share"}`,
+      },
+      {
+        label: "llama.cpp / Ollama",
+        value: `${formatCompact(llamaTotal)} / ${formatCompact(olTotal)}`,
+        sub: `${llamaPct + olPct}% ${isZh ? "本地代理占比" : "local proxy"}`,
       },
     ];
 
-    breakdownTitle = isZh ? "四端模型份额构成" : "Provider Token Share";
+    breakdownTitle = isZh ? "六端模型份额构成" : "Provider Token Share";
     breakdownTotalStr = `${formatCompact(combTotal)} Tokens`;
     slices = [
       {
@@ -689,6 +767,20 @@ export function VitalsInspector({
         color: "#fb7185",
       },
       {
+        label: "OpenCode",
+        amount: ocTotal,
+        formattedAmount: ocTotal.toLocaleString(),
+        percent: ocPct,
+        color: "#38bdf8",
+      },
+      {
+        label: "llama.cpp",
+        amount: llamaTotal,
+        formattedAmount: llamaTotal.toLocaleString(),
+        percent: llamaPct,
+        color: "#10b981",
+      },
+      {
         label: "Ollama",
         amount: olTotal,
         formattedAmount: olTotal.toLocaleString(),
@@ -698,7 +790,7 @@ export function VitalsInspector({
     ];
 
     waveformValues = history.map(
-      (p) => (p.ollama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0)
+      (p) => (p.ollama_tokens ?? 0) + (p.llama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0) + (p.opencode_tokens ?? 0)
     );
   }
 

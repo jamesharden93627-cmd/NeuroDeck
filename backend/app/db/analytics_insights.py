@@ -13,6 +13,7 @@ _ALLOWED_USAGE_TABLES = frozenset({
     "codex_usage_events",
     "antigravity_usage_events",
     "claude_code_usage_events",
+    "opencode_usage_events",
 })
 
 _TIMELINE_TOKEN_FIELDS = (

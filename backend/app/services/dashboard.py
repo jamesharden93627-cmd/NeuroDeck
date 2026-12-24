@@ -13,6 +13,7 @@ from app.collectors.codex import CodexCollector
 from app.collectors.hardware import HardwareCollector
 from app.collectors.llama import LlamaCollector
 from app.collectors.ollama import OllamaCollector
+from app.collectors.opencode import OpenCodeCollector
 from app.db.history import HistoryRange, HistoryRepository
 from app.schemas.dashboard import (
     HardwareSnapshot,
@@ -34,6 +35,7 @@ class DashboardService:
         llama: LlamaCollector | None = None,
         antigravity: AntigravityCollector | None = None,
         claude_code: ClaudeCodeCollector | None = None,
+        opencode: OpenCodeCollector | None = None,
         history_repository: HistoryRepository | None = None,
         history_sample_interval_seconds: float = 10.0,
         log_collector_interval_seconds: float = 4.0,
@@ -44,6 +46,7 @@ class DashboardService:
         self._hardware = hardware
         self._antigravity = antigravity
         self._claude_code = claude_code
+        self._opencode = opencode
         self._history_repository = history_repository
         self._history_sample_interval_seconds = max(
             1.0,
@@ -54,6 +57,7 @@ class DashboardService:
         self._cached_codex: ProviderSnapshot | None = None
         self._cached_antigravity: ProviderSnapshot | None = None
         self._cached_claude_code: ProviderSnapshot | None = None
+        self._cached_opencode: ProviderSnapshot | None = None
         self._cached_overlap: dict[str, int] = {}
         self._last_history_sample_at = 0.0
         self._history: deque[TrendPoint] = deque(maxlen=720)
@@ -152,6 +156,7 @@ class DashboardService:
         codex_idx: int | None = None
         ag_idx: int | None = None
         cc_idx: int | None = None
+        oc_idx: int | None = None
         if should_refresh_logs:
             codex_idx = len(coros)
             coros.append(self._codex.collect())
@@ -161,6 +166,9 @@ class DashboardService:
             if self._claude_code is not None:
                 cc_idx = len(coros)
                 coros.append(self._claude_code.collect())
+            if self._opencode is not None:
+                oc_idx = len(coros)
+                coros.append(self._opencode.collect())
 
         results = await asyncio.gather(*coros, return_exceptions=True)
         ollama = self._provider_or_offline("ollama", results[0])
@@ -187,6 +195,11 @@ class DashboardService:
             else:
                 claude_code = ProviderSnapshot(provider="claude_code", online=False, status="offline")
             self._cached_claude_code = claude_code
+            if oc_idx is not None:
+                opencode = self._provider_or_offline("opencode", results[oc_idx])
+            else:
+                opencode = ProviderSnapshot(provider="opencode", online=False, status="offline")
+            self._cached_opencode = opencode
             if self._history_repository is not None:
                 try:
                     self._cached_overlap = await asyncio.to_thread(
@@ -199,16 +212,18 @@ class DashboardService:
             codex = self._cached_codex or ProviderSnapshot(provider="codex", online=False, status="offline")
             antigravity = self._cached_antigravity or ProviderSnapshot(provider="antigravity", online=False, status="offline")
             claude_code = self._cached_claude_code or ProviderSnapshot(provider="claude_code", online=False, status="offline")
+            opencode = self._cached_opencode or ProviderSnapshot(provider="opencode", online=False, status="offline")
         self._collector_healthy = not any(isinstance(result, Exception) for result in results)
 
         previous = self._latest
-        new_signals = self._record_signals(previous, ollama, codex, hardware, antigravity, claude_code, llama)
+        new_signals = self._record_signals(previous, ollama, codex, hardware, antigravity, claude_code, llama, opencode)
         point = TrendPoint(
             ollama_tokens=ollama.total_tokens,
             llama_tokens=llama.total_tokens,
             codex_tokens=codex.total_tokens,
             antigravity_tokens=antigravity.total_tokens,
             claude_code_tokens=claude_code.total_tokens,
+            opencode_tokens=opencode.total_tokens,
             ollama_tokens_per_second=ollama.tokens_per_second,
             llama_tokens_per_second=llama.tokens_per_second,
             cpu_usage=hardware.cpu_usage,
@@ -267,6 +282,7 @@ class DashboardService:
             codex=codex,
             antigravity=antigravity,
             claude_code=claude_code,
+            opencode=opencode,
             # 对账与同一轮快照共享内存状态，避免活跃生成时跨请求比较产生瞬时误差。
             codex_accounting={
                 "24H": self._codex.usage_audit(1),
@@ -327,6 +343,7 @@ class DashboardService:
         antigravity: ProviderSnapshot | None = None,
         claude_code: ProviderSnapshot | None = None,
         llama: ProviderSnapshot | None = None,
+        opencode: ProviderSnapshot | None = None,
     ) -> list[SignalEvent]:
         """只记录状态变化和阈值事件，避免每秒产生无意义噪音。"""
 
@@ -376,6 +393,15 @@ class DashboardService:
                         "LLAMA",
                         "CONNECTED",
                         llama.model,
+                        "ok",
+                    )
+                )
+            if opencode is not None and opencode.online:
+                created.append(
+                    self._push_signal(
+                        "OPENCODE",
+                        "CONNECTED",
+                        opencode.model,
                         "ok",
                     )
                 )
@@ -463,6 +489,21 @@ class DashboardService:
                         "INFERENCE COMPLETE",
                         f"+{completion_delta:,} tokens · {llama.last_tokens_per_second:.1f} t/s",
                     )
+                )
+        if opencode is not None and hasattr(previous, "opencode"):
+            if previous.opencode.online != opencode.online:
+                created.append(
+                    self._push_signal(
+                        "OPENCODE",
+                        "CONNECTED" if opencode.online else "DISCONNECTED",
+                        opencode.model,
+                        "ok" if opencode.online else "warn",
+                    )
+                )
+            if opencode.total_tokens > previous.opencode.total_tokens:
+                delta = opencode.total_tokens - previous.opencode.total_tokens
+                created.append(
+                    self._push_signal("OPENCODE", "TOKEN UPDATE", f"+{delta:,} tokens")
                 )
         if hardware.gpu_available and hardware.gpu_usage >= 90 > previous.hardware.gpu_usage:
             created.append(

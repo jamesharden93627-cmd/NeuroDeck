@@ -18,6 +18,7 @@ from app.schemas.dashboard import (
     CodexUsageSummary,
     OllamaUsageEvent,
     OllamaUsageSummary,
+    OpenCodeUsageEvent,
     SignalEvent,
     TokenActivityPoint,
     TokenVolumeBucket,
@@ -76,6 +77,7 @@ class HistoryRepository:
                     codex_tokens INTEGER NOT NULL,
                     antigravity_tokens INTEGER NOT NULL DEFAULT 0,
                     claude_code_tokens INTEGER NOT NULL DEFAULT 0,
+                    opencode_tokens INTEGER NOT NULL DEFAULT 0,
                     ollama_tokens_per_second REAL NOT NULL,
                     llama_tokens_per_second REAL NOT NULL DEFAULT 0,
                     cpu_usage REAL NOT NULL,
@@ -189,6 +191,23 @@ class HistoryRepository:
                 );
                 CREATE INDEX IF NOT EXISTS idx_claude_code_usage_timestamp
                     ON claude_code_usage_events(timestamp);
+
+                CREATE TABLE IF NOT EXISTS opencode_usage_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp TEXT NOT NULL,
+                    event_id TEXT NOT NULL UNIQUE,
+                    session_id TEXT NOT NULL,
+                    model TEXT NOT NULL,
+                    runtime_kind TEXT NOT NULL DEFAULT 'cloud',
+                    workspace_label TEXT NOT NULL DEFAULT '',
+                    input_tokens INTEGER NOT NULL,
+                    output_tokens INTEGER NOT NULL,
+                    cached_tokens INTEGER NOT NULL,
+                    reasoning_tokens INTEGER NOT NULL DEFAULT 0,
+                    total_tokens INTEGER NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_opencode_usage_timestamp
+                    ON opencode_usage_events(timestamp);
                 """
             )
             self._migrate_usage(connection)
@@ -246,7 +265,11 @@ class HistoryRepository:
             connection.execute(
                 "ALTER TABLE trend_points ADD COLUMN llama_tokens_per_second REAL NOT NULL DEFAULT 0"
             )
-        connection.execute("PRAGMA user_version = 7")
+        if "opencode_tokens" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN opencode_tokens INTEGER NOT NULL DEFAULT 0"
+            )
+        connection.execute("PRAGMA user_version = 8")
 
     def _migrate_codex_usage(self, connection: sqlite3.Connection) -> None:
         """非破坏补充匿名工作区与活动快照字段，并在升级前保留在线备份。"""
@@ -298,10 +321,10 @@ class HistoryRepository:
                 """
                 INSERT INTO trend_points (
                     timestamp, ollama_tokens, llama_tokens, codex_tokens, antigravity_tokens,
-                    claude_code_tokens, ollama_tokens_per_second, llama_tokens_per_second,
+                    claude_code_tokens, opencode_tokens, ollama_tokens_per_second, llama_tokens_per_second,
                     cpu_usage, gpu_usage, gpu_temperature_c, ram_usage, vram_usage,
                     disk_read_mb_s, disk_write_mb_s
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     self._serialize_time(point.timestamp),
@@ -310,6 +333,7 @@ class HistoryRepository:
                     point.codex_tokens,
                     point.antigravity_tokens,
                     point.claude_code_tokens,
+                    point.opencode_tokens,
                     point.ollama_tokens_per_second,
                     point.llama_tokens_per_second,
                     point.cpu_usage,
@@ -365,6 +389,7 @@ class HistoryRepository:
                     MAX(CASE WHEN row_number = 1 THEN codex_tokens END) AS codex_tokens,
                     MAX(CASE WHEN row_number = 1 THEN antigravity_tokens END) AS antigravity_tokens,
                     MAX(CASE WHEN row_number = 1 THEN claude_code_tokens END) AS claude_code_tokens,
+                    MAX(CASE WHEN row_number = 1 THEN opencode_tokens END) AS opencode_tokens,
                     AVG(ollama_tokens_per_second) AS ollama_tokens_per_second,
                     AVG(llama_tokens_per_second) AS llama_tokens_per_second,
                     AVG(cpu_usage) AS cpu_usage,
@@ -389,6 +414,7 @@ class HistoryRepository:
                 codex_tokens=row["codex_tokens"],
                 antigravity_tokens=int(row["antigravity_tokens"] or 0),
                 claude_code_tokens=int(row["claude_code_tokens"] or 0),
+                opencode_tokens=int(row["opencode_tokens"] or 0),
                 ollama_tokens_per_second=round(row["ollama_tokens_per_second"], 2),
                 llama_tokens_per_second=round(float(row["llama_tokens_per_second"] or 0.0), 2),
                 cpu_usage=round(row["cpu_usage"], 2),
@@ -850,8 +876,54 @@ class HistoryRepository:
             self._last_synced_proxy_count = len(to_upsert)
             return len(to_upsert)
 
+    def save_opencode_usage(self, events: list[OpenCodeUsageEvent]) -> None:
+        """批量写入 OpenCode 匿名事件（按 message_id 去重并在流式增长时更新）。"""
+
+        if not events:
+            return
+        with self._connect() as connection:
+            connection.executemany(
+                """
+                INSERT INTO opencode_usage_events (
+                    timestamp, event_id, session_id, model, runtime_kind, workspace_label,
+                    input_tokens, output_tokens, cached_tokens, reasoning_tokens, total_tokens
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(event_id) DO UPDATE SET
+                    timestamp = excluded.timestamp,
+                    model = CASE WHEN excluded.model <> '' THEN excluded.model ELSE opencode_usage_events.model END,
+                    runtime_kind = excluded.runtime_kind,
+                    workspace_label = CASE WHEN excluded.workspace_label <> '' THEN excluded.workspace_label ELSE opencode_usage_events.workspace_label END,
+                    input_tokens = MAX(opencode_usage_events.input_tokens, excluded.input_tokens),
+                    output_tokens = MAX(opencode_usage_events.output_tokens, excluded.output_tokens),
+                    cached_tokens = MAX(opencode_usage_events.cached_tokens, excluded.cached_tokens),
+                    reasoning_tokens = MAX(opencode_usage_events.reasoning_tokens, excluded.reasoning_tokens),
+                    total_tokens = MAX(opencode_usage_events.total_tokens, excluded.total_tokens)
+                """,
+                [
+                    (
+                        self._serialize_time(event.timestamp),
+                        event.event_id,
+                        event.session_id,
+                        event.model,
+                        event.runtime_kind,
+                        event.workspace_label,
+                        event.input_tokens,
+                        event.output_tokens,
+                        event.cached_tokens,
+                        event.reasoning_tokens,
+                        event.total_tokens,
+                    )
+                    for event in events
+                ],
+            )
+
+    def get_opencode_usage_summary(self) -> ClaudeCodeUsageSummary:
+        """从独立账本汇总 OpenCode 用量（含云端/本地拆分）。"""
+
+        return self._get_runtime_split_usage_summary("opencode_usage_events")
+
     def get_claude_proxy_overlap_tokens(self) -> dict[str, int]:
-        """返回 Ollama 代理与 Claude Code 之间的本地 /v1/messages 重叠 Token，供全端总账精准扣重。"""
+        """返回本地代理与 IDE 账本之间的重叠 Token（含 Ollama×Claude Code 与 llama.cpp×OpenCode），供总账精准扣重。"""
 
         now = datetime.now(timezone.utc)
         end = self._serialize_time(now)
@@ -859,7 +931,7 @@ class HistoryRepository:
         with self._connect() as connection:
             for key in ("24H", "7D", "30D"):
                 start = self._serialize_time(calendar_range_start(key, now))
-                total = connection.execute(
+                ollama_cc = connection.execute(
                     """
                     SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0)
                     FROM ollama_usage_events
@@ -870,11 +942,34 @@ class HistoryRepository:
                     """,
                     (start, end),
                 ).fetchone()[0]
-                result[key] = int(total or 0)
+                llama_total = connection.execute(
+                    """
+                    SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0)
+                    FROM llama_usage_events
+                    WHERE status = 'completed'
+                      AND metric_precision = 'exact'
+                      AND timestamp >= ? AND timestamp <= ?
+                    """,
+                    (start, end),
+                ).fetchone()[0]
+                opencode_local = connection.execute(
+                    """
+                    SELECT COALESCE(SUM(total_tokens), 0)
+                    FROM opencode_usage_events
+                    WHERE runtime_kind = 'local'
+                      AND timestamp >= ? AND timestamp <= ?
+                    """,
+                    (start, end),
+                ).fetchone()[0]
+                result[key] = int(ollama_cc or 0) + min(int(llama_total or 0), int(opencode_local or 0))
         return result
 
     def get_claude_code_usage_summary(self) -> ClaudeCodeUsageSummary:
         """从独立账本汇总 Claude Code 用量（含云端/本地拆分）。"""
+
+        return self._get_runtime_split_usage_summary("claude_code_usage_events")
+
+    def _get_runtime_split_usage_summary(self, table: str) -> ClaudeCodeUsageSummary:
 
         now = datetime.now(timezone.utc)
         ranges = {
@@ -892,7 +987,7 @@ class HistoryRepository:
             usage: dict[str, UsageBreakdown] = {}
             for key, start in ranges.items():
                 row = connection.execute(
-                    """
+                    f"""
                     SELECT
                         COALESCE(SUM(total_tokens), 0) AS total_tokens,
                         COALESCE(SUM(input_tokens), 0) AS input_tokens,
@@ -901,7 +996,7 @@ class HistoryRepository:
                         COALESCE(SUM(reasoning_tokens), 0) AS reasoning_tokens,
                         COUNT(DISTINCT session_id) AS sessions,
                         COUNT(*) AS completions
-                    FROM claude_code_usage_events
+                    FROM {table}
                     WHERE timestamp >= ? AND timestamp <= ?
                     """,
                     (self._serialize_time(start), end),
@@ -917,9 +1012,9 @@ class HistoryRepository:
                 )
 
             previous_day_tokens = connection.execute(
-                """
+                f"""
                 SELECT COALESCE(SUM(total_tokens), 0)
-                FROM claude_code_usage_events
+                FROM {table}
                 WHERE timestamp >= ? AND timestamp < ?
                 """,
                 (
@@ -928,9 +1023,9 @@ class HistoryRepository:
                 ),
             ).fetchone()[0]
             split_rows = connection.execute(
-                """
+                f"""
                 SELECT runtime_kind, COALESCE(SUM(total_tokens), 0) AS tokens
-                FROM claude_code_usage_events
+                FROM {table}
                 WHERE timestamp >= ? AND timestamp <= ?
                 GROUP BY runtime_kind
                 """,
@@ -938,8 +1033,8 @@ class HistoryRepository:
             ).fetchall()
             split_map = {str(r["runtime_kind"]): int(r["tokens"]) for r in split_rows}
             latest = connection.execute(
-                """
-                SELECT model FROM claude_code_usage_events
+                f"""
+                SELECT model FROM {table}
                 WHERE timestamp <= ? AND model <> ''
                 ORDER BY timestamp DESC, id DESC LIMIT 1
                 """,
@@ -1006,6 +1101,14 @@ class HistoryRepository:
                 """,
                 (start_text, end_text),
             ).fetchall()
+            opencode_rows = connection.execute(
+                """
+                SELECT timestamp, total_tokens AS tokens
+                FROM opencode_usage_events
+                WHERE timestamp >= ? AND timestamp <= ?
+                """,
+                (start_text, end_text),
+            ).fetchall()
 
         # 处理：先转本机时区再截断，7D/30D 的柱子严格对应界面所说的自然日。
         def bucket_start(value: str) -> datetime:
@@ -1020,10 +1123,11 @@ class HistoryRepository:
             ("llama", llama_rows),
             ("antigravity", antigravity_rows),
             ("claude_code", claude_code_rows),
+            ("opencode", opencode_rows),
         ):
             for row in rows:
                 bucket = bucket_start(row["timestamp"])
-                values = totals.setdefault(bucket, {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
+                values = totals.setdefault(bucket, {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0, "opencode": 0})
                 values[provider] += int(row["tokens"])
 
         cursor = start.astimezone()
@@ -1038,7 +1142,7 @@ class HistoryRepository:
 
         buckets: list[TokenVolumeBucket] = []
         while cursor <= end_bucket:
-            values = totals.get(cursor, {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0})
+            values = totals.get(cursor, {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0, "opencode": 0})
             buckets.append(
                 TokenVolumeBucket(
                     timestamp=cursor.astimezone(timezone.utc),
@@ -1047,6 +1151,7 @@ class HistoryRepository:
                     codex_tokens=values["codex"],
                     antigravity_tokens=values["antigravity"],
                     claude_code_tokens=values["claude_code"],
+                    opencode_tokens=values["opencode"],
                 )
             )
             cursor += step
@@ -1110,6 +1215,14 @@ class HistoryRepository:
                 """,
                 (start_text, end_text),
             ).fetchall()
+            opencode_rows = connection.execute(
+                """
+                SELECT timestamp, total_tokens AS tokens
+                FROM opencode_usage_events
+                WHERE timestamp >= ? AND timestamp <= ?
+                """,
+                (start_text, end_text),
+            ).fetchall()
 
         # 处理：按相对范围起点分桶，可避免 SQLite 时区函数与本地自然日起点产生偏差。
         for provider, rows in (
@@ -1118,6 +1231,7 @@ class HistoryRepository:
             ("llama", llama_rows),
             ("antigravity", antigravity_rows),
             ("claude_code", claude_code_rows),
+            ("opencode", opencode_rows),
         ):
             for row in rows:
                 timestamp = datetime.fromisoformat(row["timestamp"]).astimezone(timezone.utc)
@@ -1127,7 +1241,7 @@ class HistoryRepository:
                 )
                 values = increments.setdefault(
                     bucket_index,
-                    {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
+                    {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0, "opencode": 0},
                 )
                 values[provider] += int(row["tokens"])
 
@@ -1138,6 +1252,7 @@ class HistoryRepository:
         codex_total = 0
         antigravity_total = 0
         claude_code_total = 0
+        opencode_total = 0
         points = [
             TokenActivityPoint(
                 timestamp=start,
@@ -1146,18 +1261,20 @@ class HistoryRepository:
                 codex_tokens=0,
                 antigravity_tokens=0,
                 claude_code_tokens=0,
+                opencode_tokens=0,
             )
         ]
         for bucket_index in range(last_bucket + 1):
             values = increments.get(
                 bucket_index,
-                {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0},
+                {"ollama": 0, "llama": 0, "codex": 0, "antigravity": 0, "claude_code": 0, "opencode": 0},
             )
             ollama_total += values["ollama"]
             llama_total += values["llama"]
             codex_total += values["codex"]
             antigravity_total += values["antigravity"]
             claude_code_total += values["claude_code"]
+            opencode_total += values["opencode"]
             bucket_end = min(
                 now,
                 start + timedelta(seconds=(bucket_index + 1) * bucket_seconds),
@@ -1170,6 +1287,7 @@ class HistoryRepository:
                     codex_tokens=codex_total,
                     antigravity_tokens=antigravity_total,
                     claude_code_tokens=claude_code_total,
+                    opencode_tokens=opencode_total,
                 )
             )
         return points
@@ -1408,6 +1526,9 @@ class HistoryRepository:
         )
         connection.execute(
             "DELETE FROM claude_code_usage_events WHERE timestamp < ?", (cutoff,)
+        )
+        connection.execute(
+            "DELETE FROM opencode_usage_events WHERE timestamp < ?", (cutoff,)
         )
         # 空间回收：增量归还已删页并温和截断 WAL，避免数据库长期运行体积膨胀。
         try:

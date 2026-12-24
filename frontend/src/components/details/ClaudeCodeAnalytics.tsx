@@ -8,12 +8,16 @@ import { CodexInsights } from "./CodexInsights";
 
 interface ClaudeCodeAnalyticsProps {
   range: TimeRange;
+  provider?: "claude_code" | "opencode";
 }
 
-/** 功能：展示 Claude Code 账本（含云端 Claude vs 本地 Ollama 模型拆分、项目与会话排行）。 */
-export function ClaudeCodeAnalytics({ range }: ClaudeCodeAnalyticsProps) {
+/** 功能：展示 Claude Code / OpenCode 账本（含云端 vs 本地模型拆分、项目与会话排行）。 */
+export function ClaudeCodeAnalytics({ range, provider = "claude_code" }: ClaudeCodeAnalyticsProps) {
   const { t, i18n } = useTranslation();
-  const { data, loading, error } = useClaudeCodeAnalytics(range);
+  const { data, loading, error } = useClaudeCodeAnalytics(range, provider);
+  const isOpenCode = provider === "opencode";
+  const brandName = isOpenCode ? "OpenCode" : "Claude Code";
+  const localEngineName = isOpenCode ? "llama.cpp / Ollama" : "Ollama";
   const locale = i18n.resolvedLanguage?.startsWith("zh") ? "zh-CN" : "en-US";
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const dateTimeFormatter = useMemo(
@@ -37,12 +41,12 @@ export function ClaudeCodeAnalytics({ range }: ClaudeCodeAnalyticsProps) {
       <div className="panel-heading codex-ledger-heading">
         <div>
           <h2 id="cc-ledger-title">
-            {isZh ? "Claude Code 用量下钻账本（云端 + 本地模型）" : "Claude Code Usage Breakdown (Cloud + Local)"}
+            {isZh ? `${brandName} 用量下钻账本（云端 + 本地模型）` : `${brandName} Usage Breakdown (Cloud + Local)`}
           </h2>
           <p>
             {isZh
-              ? `${rangeLabel} · 统一追踪 Claude 官方云端模型与接入本地 Ollama 模型的消耗分布。`
-              : `${rangeLabel} · Unified breakdown across cloud Claude models and local Ollama models.`}
+              ? `${rangeLabel} · 统一追踪 ${brandName} 云端 API 与本地 ${localEngineName} 模型的消耗分布。`
+              : `${rangeLabel} · Unified breakdown across cloud APIs and local ${localEngineName} models.`}
           </p>
         </div>
         <span className="panel-context">
@@ -52,7 +56,7 @@ export function ClaudeCodeAnalytics({ range }: ClaudeCodeAnalyticsProps) {
 
       {!data ? (
         <div className="ledger-empty" role="status">
-          {error ? (isZh ? "Claude Code 账本分析暂不可用" : "Claude Code analytics unavailable") : t("common.syncing")}
+          {error ? (isZh ? `${brandName} 账本分析暂不可用` : `${brandName} analytics unavailable`) : t("common.syncing")}
         </div>
       ) : (
         <>
@@ -97,7 +101,7 @@ export function ClaudeCodeAnalytics({ range }: ClaudeCodeAnalyticsProps) {
                 </span>
                 <span className="cc-rt-pill is-local">
                   <i />
-                  {isZh ? "本地模型 (Ollama)" : "Local (Ollama)"}: <strong>{formatCompact(local.total_tokens)}</strong> ({local.share_percent.toFixed(1)}% · {local.completions} {isZh ? "次" : "calls"})
+                  {isZh ? `本地模型 (${localEngineName})` : `Local (${localEngineName})`}: <strong>{formatCompact(local.total_tokens)}</strong> ({local.share_percent.toFixed(1)}% · {local.completions} {isZh ? "次" : "calls"})
                 </span>
               </div>
               <div className="cc-runtime-track">

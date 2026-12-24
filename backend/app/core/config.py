@@ -42,6 +42,12 @@ class Settings:
         os.getenv("CLAUDE_HOME", str(Path.home() / ".claude"))
     ).expanduser()
     claude_tail_bytes: int = int(os.getenv("NEURODECK_CLAUDE_TAIL_BYTES", "2097152"))
+    opencode_db_path: Path = Path(
+        os.getenv(
+            "OPENCODE_DB_PATH",
+            str(Path.home() / ".local" / "share" / "opencode" / "opencode.db"),
+        )
+    ).expanduser()
     database_path: Path = Path(
         os.getenv(
             "NEURODECK_DATABASE_PATH",

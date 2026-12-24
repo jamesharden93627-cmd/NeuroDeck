@@ -203,6 +203,34 @@ def query_cost_analytics(
             (start_text, end_text),
         ).fetchall()
 
+        llama_rows = connection.execute(
+            """
+            SELECT model,
+                   COALESCE(SUM(prompt_tokens), 0) AS input_tokens,
+                   COALESCE(SUM(completion_tokens), 0) AS output_tokens,
+                   COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS total_tokens
+            FROM llama_usage_events
+            WHERE timestamp >= ? AND timestamp <= ?
+              AND status = 'completed' AND metric_precision = 'exact'
+            GROUP BY model
+            """,
+            (start_text, end_text),
+        ).fetchall()
+
+        opencode_rows = connection.execute(
+            """
+            SELECT model, runtime_kind,
+                   COALESCE(SUM(input_tokens), 0) AS input_tokens,
+                   COALESCE(SUM(cached_tokens), 0) AS cached_tokens,
+                   COALESCE(SUM(output_tokens), 0) AS output_tokens,
+                   COALESCE(SUM(total_tokens), 0) AS total_tokens
+            FROM opencode_usage_events
+            WHERE timestamp >= ? AND timestamp <= ?
+            GROUP BY model, runtime_kind
+            """,
+            (start_text, end_text),
+        ).fetchall()
+
     providers: dict[str, dict[str, Any]] = {
         key: {
             "provider": key,
@@ -211,7 +239,7 @@ def query_cost_analytics(
             "local_saved_usd": 0.0,
             "tokens": 0,
         }
-        for key in ("antigravity", "codex", "claude_code", "ollama")
+        for key in ("antigravity", "codex", "claude_code", "opencode", "ollama", "llama")
     }
     model_rows: list[dict[str, Any]] = []
 
@@ -309,13 +337,49 @@ def query_cost_analytics(
             int(row["total_tokens"]),
         )
 
+    # llama.cpp: 经由 :11437 代理统计的本地推理替代节省
+    for row in llama_rows:
+        record_local(
+            "llama",
+            str(row["model"] or "llama.cpp"),
+            int(row["input_tokens"]),
+            0,
+            int(row["output_tokens"]),
+            int(row["total_tokens"]),
+        )
+
+    # OpenCode: 按 runtime_kind 区分云端消耗 vs 本地模型替代节省
+    for row in opencode_rows:
+        rt = str(row["runtime_kind"] or "cloud")
+        if rt == "local":
+            record_local(
+                "opencode",
+                str(row["model"] or "Local"),
+                int(row["input_tokens"]),
+                int(row["cached_tokens"]),
+                int(row["output_tokens"]),
+                int(row["total_tokens"]),
+            )
+        else:
+            record_cloud(
+                "opencode",
+                str(row["model"] or "OpenCode"),
+                int(row["input_tokens"]),
+                int(row["cached_tokens"]),
+                int(row["output_tokens"]),
+                int(row["total_tokens"]),
+            )
+
     api_equivalent_usd = sum(p["api_equivalent_usd"] for p in providers.values())
     cache_saved_usd = sum(p["cache_saved_usd"] for p in providers.values())
-    # 说明：若 Claude Code 本地调用同时经过 :11435 代理，Ollama 代理与 Claude Code 本地可能存在重叠；
-    # 汇总本地替代节省取两者之和前先展示分项，并在 total_local_saved_usd 中以 max(ollama, claude_code_local) 避免夸大回本金额。
+    # 说明：避免本地代理与 IDE 账本双重计算回本金额（Ollama×Claude Code 与 llama.cpp×OpenCode 分别取 max）
     ollama_local = providers["ollama"]["local_saved_usd"]
+    llama_local = providers["llama"]["local_saved_usd"]
     cc_local = providers["claude_code"]["local_saved_usd"]
-    local_saved_usd = max(ollama_local, cc_local) if (ollama_local > 0 and cc_local > 0) else (ollama_local + cc_local)
+    oc_local = providers["opencode"]["local_saved_usd"]
+    ollama_or_cc = max(ollama_local, cc_local) if (ollama_local > 0 and cc_local > 0) else (ollama_local + cc_local)
+    llama_or_oc = max(llama_local, oc_local) if (llama_local > 0 and oc_local > 0) else (llama_local + oc_local)
+    local_saved_usd = ollama_or_cc + llama_or_oc
 
     for p in providers.values():
         p["api_equivalent_usd"] = round(p["api_equivalent_usd"], 4)

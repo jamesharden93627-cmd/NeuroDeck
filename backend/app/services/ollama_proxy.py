@@ -417,6 +417,10 @@ class OllamaProxy:
         prompt_tokens = int(metrics.get("prompt_eval_count") or 0)
         completion_tokens = int(metrics.get("eval_count") or 0)
         eval_duration_ns = int(metrics.get("eval_duration") or 0)
+        # 边界：llama-server 在 1~2 token 立即结束时会返回 0.001ms (1000ns) 占位值，
+        # 会算出 1,000,000 tok/s 畸变尖峰；耗时不足 1ms 且输出极少时忽略该速度样本。
+        if eval_duration_ns < 1_000_000 and completion_tokens <= 2:
+            eval_duration_ns = 0
         tokens_per_second = (
             completion_tokens / (eval_duration_ns / 1_000_000_000)
             if completion_tokens and eval_duration_ns
