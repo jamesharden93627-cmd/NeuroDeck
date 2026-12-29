@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { useHoverFreeze } from "../../hooks/useHoverFreeze";
 import type { DashboardView, OllamaRequestRecord } from "../../types/dashboard";
 import { formatCompact, formatTime } from "../../utils/format";
 
@@ -8,6 +9,9 @@ interface OllamaRequestsTableProps {
   error: boolean;
   onNavigate?: (view: DashboardView) => void;
 }
+
+const getRequestKey = (req: OllamaRequestRecord) =>
+  req.request_id || `${req.timestamp}|${req.model}|${req.endpoint}`;
 
 function statusMeta(status: string, isZh: boolean): { label: string; tone: "ok" | "warn" | "err" } {
   const s = status.toLowerCase();
@@ -27,33 +31,44 @@ export function OllamaRequestsTable({
 }: OllamaRequestsTableProps) {
   const { i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
+  const visibleSlice = requests.slice(0, 12);
+  const { rows, frozen, pendingCount, flush, containerProps } = useHoverFreeze(visibleSlice, getRequestKey);
 
   return (
     <section className="panel ollama-requests-panel" aria-label={isZh ? "最近代理请求" : "Recent Proxy Requests"}>
       <div className="ollama-requests-head">
         <div>
           <h2>{isZh ? "最近代理请求流" : "Recent Proxy Requests"}</h2>
-          <span>{isZh ? "经由 :11435 代理捕获的匿名请求明细" : "Anonymous requests captured via :11435 proxy"}</span>
+          <span>{isZh ? "经由代理捕获的匿名请求明细" : "Anonymous requests captured via local proxy"}</span>
         </div>
-        {onNavigate ? (
-          <button type="button" className="ollama-ops-link" onClick={() => onNavigate("operations")}>
-            {isZh ? "全部运营明细 →" : "Full Operations →"}
-          </button>
-        ) : null}
+        <div className="live-table-meta">
+          {pendingCount > 0 ? (
+            <button type="button" className="freeze-pending-pill" onClick={flush}>
+              {isZh ? `+${pendingCount} 条新请求` : `+${pendingCount} new`}
+            </button>
+          ) : frozen ? (
+            <span className="freeze-status-pill">{isZh ? "已冻结行序" : "Frozen"}</span>
+          ) : null}
+          {onNavigate ? (
+            <button type="button" className="ollama-ops-link" onClick={() => onNavigate("operations")}>
+              {isZh ? "全部运营明细 →" : "Full Operations →"}
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {error ? (
         <div className="ollama-requests-empty">{isZh ? "代理请求列表加载失败，正在自动重试…" : "Failed to load proxy requests, retrying…"}</div>
       ) : loading && requests.length === 0 ? (
         <div className="ollama-requests-empty">{isZh ? "正在加载代理请求…" : "Loading proxy requests…"}</div>
-      ) : requests.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="ollama-requests-empty">
           {isZh
-            ? "暂无代理请求记录。将客户端 OLLAMA_HOST 指向 :11435 后即可自动记录。"
-            : "No proxy requests yet. Point OLLAMA_HOST to :11435 to start metering."}
+            ? "暂无代理请求记录。将客户端指向本地代理端口后即可自动记录。"
+            : "No proxy requests yet. Point your client to the local proxy port to start metering."}
         </div>
       ) : (
-        <div className="ollama-requests-scroll">
+        <div className="ollama-requests-scroll" {...containerProps}>
           <table>
             <thead>
               <tr>
@@ -65,7 +80,7 @@ export function OllamaRequestsTable({
               </tr>
             </thead>
             <tbody>
-              {requests.slice(0, 12).map((req) => {
+              {rows.map((req) => {
                 const st = statusMeta(req.status, isZh);
                 const inTok = req.prompt_tokens !== null ? formatCompact(req.prompt_tokens) : "—";
                 const outTok = req.completion_tokens !== null ? formatCompact(req.completion_tokens) : "—";
@@ -74,7 +89,7 @@ export function OllamaRequestsTable({
                     ? `${req.tokens_per_second.toFixed(1)} T/s`
                     : "—";
                 return (
-                  <tr key={req.request_id || `${req.timestamp}-${req.model}`}>
+                  <tr key={getRequestKey(req)}>
                     <td className="mono-cell">{formatTime(req.timestamp)}</td>
                     <td className="model-cell" title={`${req.model} (${req.endpoint})`}>
                       <span>{req.model || "—"}</span>

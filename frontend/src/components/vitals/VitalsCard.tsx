@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { TimeRange } from "../../types/dashboard";
 import { VitalsSparkline } from "./VitalsSparkline";
 
 export interface VitalsCardStat {
@@ -15,6 +16,8 @@ export interface VitalsCardProps {
   figureUnit: string;
   stats: [VitalsCardStat, VitalsCardStat, VitalsCardStat];
   sparklineValues: number[];
+  sparklineTimestamps?: string[];
+  range?: TimeRange;
   tintColor: string;
   statusState?: "active" | "idle" | "offline";
   delta?: { text: string; positive?: boolean; live?: boolean };
@@ -33,6 +36,8 @@ export function VitalsCard({
   figureUnit,
   stats,
   sparklineValues,
+  sparklineTimestamps,
+  range,
   tintColor,
   statusState,
   delta,
@@ -118,6 +123,8 @@ export function VitalsCard({
       <div className="vitals-card-sparkline">
         <VitalsSparkline
           values={sparklineValues}
+          timestamps={sparklineTimestamps}
+          range={range}
           tintColor={tintColor}
           unit={sparklineUnit}
           formatValue={formatSparkline}

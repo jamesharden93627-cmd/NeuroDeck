@@ -177,3 +177,11 @@ Token 仅统计 completed 且 exact 的输入与输出。耗时仅使用已完�
 P95 使用最近秩法；这是模型服务上报的总推理耗时，不是代理端到端延迟或首 Token 时间。
 没有样本的成功率、耗时和速度显示 `—`，不冒充 0。尚未有请求级 Codex 成功率和延迟统计。
 总览在初次连接或连接失败时不再自动显示演示数据；采集到真实首帧后才显示指标。
+
+## 只读 AI 访问（MCP）、硬件加固与历史事件
+
+- **只读 MCP Server（默认关闭）**：顶栏点击 **MCP** 打开设置弹窗，开启后本机 AI 客户端（Claude Desktop / Codex / Cursor / Antigravity 等）可通过 stdio 启动 `backend/neurodeck_mcp.py` 调用 7 个只读工具（`get_overview`、`get_provider_analytics`、`get_local_inference`、`get_cost_summary`、`get_history_series`、`find_history_events`、`get_recent_signals`）。配置保存在 `data/mcp_settings.json`，仅接受本机回环请求，不返回对话正文并自动脱敏用户主目录路径。
+- **GPU 遥测加固**：NVIDIA 优先从 `System32\nvml.dll` 原生读取（支持功耗上限、PCIe 链路、P-State、风扇停转/无风扇区分、降频原因与累计秒数，自动跳过已知问题驱动版本并回退 `nvidia-smi`）；AMD ADL2 支持息屏/RDP 下的 `iExist` 枚举、独显优先与 Radeon 610M（`13C0`/`164E`）异常功耗屏蔽；支持空闲/非 D0 低功耗退避（`NEURODECK_GPU_IDLE_BACKOFF=auto|always|off`）。
+- **历史区间事件与采样空档**：`GET /api/history/events?range=24H|7D|30D` 将单点阈值告警升级为持续分钟级区间事件（≤3 分钟自动合并、回查活跃 AI 负载归因），并显式识别 ≥10 分钟未采集空档（`gap`）；硬件曲线与波形图按真实时间戳定位并在空档处自动断线。
+- **自适应低开销采样与交互细节**：浏览器页签隐藏或无前台 WebSocket 连接且无在途推理时，后台自动降频至 `NEURODECK_IDLE_COLLECTION_INTERVAL`（默认 5 秒），切回前台立即唤醒；悬停或按住 `Ctrl` 冻结实时表格行序；全局快捷键支持 `Alt+1..9`、`[`/`]`、`/`、`?`、`Esc`。
+

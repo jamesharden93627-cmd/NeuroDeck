@@ -163,11 +163,32 @@ export function useDashboard(range: TimeRange): DashboardState {
     let hasLiveData = false;
     let lastMessageAt = Date.now();
 
+    const sendVisibility = (ws: WebSocket | null) => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: "visibility", hidden: document.hidden }));
+        } catch {
+          // 连接正在关闭时忽略发送失败。
+        }
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (disposed) return;
+      sendVisibility(socket);
+      if (!document.hidden) {
+        // 切回前台时重置超时锚点，等待服务端唤醒后的实时帧到达。
+        lastMessageAt = Date.now();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     const connectRealtime = () => {
       socket = new WebSocket(realtimeUrl());
       socket.addEventListener("open", () => {
         if (!disposed) {
           lastMessageAt = Date.now();
+          sendVisibility(socket);
           setReconnectEpoch((current) => current + 1);
         }
       });
@@ -263,9 +284,10 @@ export function useDashboard(range: TimeRange): DashboardState {
         }
       });
     connectRealtime();
-    // 防假在线：有连接却长期无新帧时主动重连，让 UI 明确标记旧数据。
+    // 防假在线：有连接却长期无新帧时主动重连；标签页隐藏时服务端会降频至 5s，相应放宽阈值。
     const staleTimer = window.setInterval(() => {
-      if (!disposed && hasLiveData && Date.now() - lastMessageAt > 15_000) {
+      const staleLimitMs = document.hidden ? 35_000 : 15_000;
+      if (!disposed && hasLiveData && Date.now() - lastMessageAt > staleLimitMs) {
         setState((current) => ({ ...current, connection: "offline" }));
         socket?.close();
       }
@@ -273,6 +295,7 @@ export function useDashboard(range: TimeRange): DashboardState {
 
     return () => {
       disposed = true;
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       controller.abort();
       window.clearInterval(staleTimer);
       socket?.close();

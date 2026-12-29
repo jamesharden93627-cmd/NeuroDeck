@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { TimeRange, TokenActivityPoint } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
+import { maxGapMsForRange, splitSeriesByGaps } from "../../utils/historyGaps";
 import { rangeStart } from "../../utils/timeRanges";
 import { activityToTokenVolume, niceTokenCeiling } from "../../utils/tokenVolume";
 import { formatAccountingBoundary, recordedTokenTotals } from "../../utils/usagePresentation";
@@ -43,12 +44,24 @@ function formatBucketLabel(timestamp: string, range: TimeRange): string {
 }
 
 interface ChartLineProps {
-  points: string;
+  segments: string[];
   className: string;
+  dashArray?: string;
 }
 
-function ChartLine({ points, className }: ChartLineProps) {
-  return <polyline className={className} points={points} />;
+function ChartLine({ segments, className, dashArray }: ChartLineProps) {
+  return (
+    <>
+      {segments.map((points, idx) => (
+        <polyline
+          key={idx}
+          className={className}
+          points={points}
+          strokeDasharray={dashArray}
+        />
+      ))}
+    </>
+  );
 }
 
 /**
@@ -84,6 +97,21 @@ export function TokenChart({
       return Number.isFinite(timestamp) && timestamp >= startTime && timestamp <= endTime;
     });
 
+    const maxGapMs = maxGapMsForRange(range);
+    const buildSegments = <T extends { x: number; y: number; timestamp: string }>(coords: T[]) => {
+      const chunks = splitSeriesByGaps(coords, (pt) => Date.parse(pt.timestamp), maxGapMs);
+      const lineSegments = chunks.map((chunk) =>
+        chunk.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" "),
+      );
+      const areas = chunks
+        .filter((chunk) => chunk.length >= 2)
+        .map((chunk) => {
+          const pts = chunk.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
+          return `${chunk[0].x.toFixed(2)},${height} ${pts} ${chunk[chunk.length - 1].x.toFixed(2)},${height}`;
+        });
+      return { lineSegments, areas };
+    };
+
     const toNormalizedSeries = (select: (point: TokenActivityPoint) => number) => {
       const values = safe.map(select);
       const min = values.length ? Math.min(...values) : 0;
@@ -96,13 +124,11 @@ export function TokenChart({
         const y = height - paddingY - ratio * (height - paddingY * 2);
         return { x, y, value: select(point), timestamp: point.timestamp };
       });
-      const points = coordinates.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
-      const first = coordinates[0];
-      const last = coordinates.at(-1);
+      const { lineSegments, areas } = buildSegments(coordinates);
       return {
-        points,
+        segments: lineSegments,
+        areas,
         coordinates,
-        area: first && last ? `${first.x.toFixed(2)},${height} ${points} ${last.x.toFixed(2)},${height}` : "",
       };
     };
 
@@ -134,12 +160,7 @@ export function TokenChart({
       const y = height - paddingY - ratio * (height - paddingY * 2);
       return { x, y, value: detailSelect(point), timestamp: point.timestamp };
     });
-    const detailPoints = detailCoordinates.map(({ x, y }) => `${x.toFixed(2)},${y.toFixed(2)}`).join(" ");
-    const detailFirst = detailCoordinates[0];
-    const detailLast = detailCoordinates.at(-1);
-    const detailArea = detailFirst && detailLast
-      ? `${detailFirst.x.toFixed(2)},${height} ${detailPoints} ${detailLast.x.toFixed(2)},${height}`
-      : "";
+    const detailSegmented = buildSegments(detailCoordinates);
 
     // 分时段增量桶（由同一份累计账本反算）
     const buckets = activityToTokenVolume(safe, range);
@@ -186,7 +207,11 @@ export function TokenChart({
       codex: toNormalizedSeries((point) => point.codex_tokens),
       antigravity: toNormalizedSeries((point) => point.antigravity_tokens ?? 0),
       claudeCode: toNormalizedSeries((point) => point.claude_code_tokens ?? 0),
-      detail: { points: detailPoints, area: detailArea, coordinates: detailCoordinates },
+      detail: {
+        segments: detailSegmented.lineSegments,
+        areas: detailSegmented.areas,
+        coordinates: detailCoordinates,
+      },
       detailAxis: Array.from({ length: 4 }, (_, index) => detailDomainMax - (index / 3) * detailDomainSpan),
       bars,
       barCeiling,
@@ -488,11 +513,25 @@ export function TokenChart({
             </g>
           ) : (
             <>
-              <polygon className="chart-area" style={{ fill: `url(#${gradientId})` }} points={isOverview ? chart.ollama.area : chart.detail.area} />
-              {isOverview || isOllama ? <ChartLine className="chart-line ollama-line" points={isOverview ? chart.ollama.points : chart.detail.points} /> : null}
-              {isOverview || isCodex ? <ChartLine className="chart-line codex-line" points={isOverview ? chart.codex.points : chart.detail.points} /> : null}
-              {isOverview || isAntigravity ? <ChartLine className="chart-line antigravity-line" points={isOverview ? chart.antigravity.points : chart.detail.points} /> : null}
-              {isOverview || isClaudeCode ? <ChartLine className="chart-line claude-line" points={isOverview ? chart.claudeCode.points : chart.detail.points} /> : null}
+              {(isOverview ? chart.ollama.areas : chart.detail.areas).map((pts, idx) => (
+                <polygon key={`area-${idx}`} className="chart-area" style={{ fill: `url(#${gradientId})` }} points={pts} />
+              ))}
+              {/* 色觉友好：总览多曲线除色相区分外，叠加线型（实线/长虚线/点虚线/点划线）作二次辨识 */}
+              {isOverview || isOllama ? (
+                <ChartLine className="chart-line ollama-line" segments={isOverview ? chart.ollama.segments : chart.detail.segments} />
+              ) : null}
+              {isOverview || isCodex ? (
+                <ChartLine className="chart-line codex-line" segments={isOverview ? chart.codex.segments : chart.detail.segments} dashArray={isOverview ? "6 3" : undefined} />
+              ) : null}
+              {isOverview || isAntigravity ? (
+                <ChartLine className="chart-line antigravity-line" segments={isOverview ? chart.antigravity.segments : chart.detail.segments} dashArray={isOverview ? "2 3" : undefined} />
+              ) : null}
+              {isOverview || isClaudeCode ? (
+                <ChartLine className="chart-line claude-line" segments={isOverview ? chart.claudeCode.segments : chart.detail.segments} dashArray={isOverview ? "8 3 2 3" : undefined} />
+              ) : null}
+              {isLlama || isOpenCode ? (
+                <ChartLine className="chart-line ollama-line" segments={chart.detail.segments} />
+              ) : null}
               {activeLinePt ? (
                 <>
                   <line

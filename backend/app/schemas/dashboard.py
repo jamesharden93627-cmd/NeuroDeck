@@ -75,6 +75,23 @@ class HardwareSnapshot(BaseModel):
     gpu_power_w: float | None = None
     gpu_fan_percent: float | None = None
     gpu_clock_mhz: float | None = None
+    # 扩展遥测：缺测一律为 None/空，不用 0 伪装读数。
+    gpu_power_limit_w: float | None = None
+    gpu_pcie_gen: int | None = None
+    gpu_pcie_width: int | None = None
+    gpu_pstate: str | None = None
+    # "spinning" | "stopped"（有风扇但停转）| "no_fan"（板卡无风扇/不支持）| None
+    gpu_fan_state: str | None = None
+    # 当前生效的降频原因：power_cap / sw_thermal / hw_thermal / hw_slowdown / power_brake / ...
+    gpu_throttle_reasons: list[str] = Field(default_factory=list)
+    # 本次后端运行以来各降频原因累计生效秒数。
+    gpu_throttle_seconds: dict[str, float] = Field(default_factory=dict)
+    # "nvml" | "nvidia-smi" | "adl" | "windows" | None
+    gpu_telemetry_source: str | None = None
+    # "discrete" | "integrated" | None
+    gpu_kind: str | None = None
+    # True 表示 GPU 空闲退避中，驱动读数可能沿用最多 20 秒前的值。
+    gpu_low_power: bool = False
     disk_read_mb_s: float = 0.0
     disk_write_mb_s: float = 0.0
     uptime_seconds: int = 0

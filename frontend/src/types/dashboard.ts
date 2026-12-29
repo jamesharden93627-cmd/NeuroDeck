@@ -42,6 +42,16 @@ export interface HardwareSnapshot {
   gpu_power_w: number | null;
   gpu_fan_percent: number | null;
   gpu_clock_mhz?: number | null;
+  gpu_power_limit_w?: number | null;
+  gpu_pcie_gen?: number | null;
+  gpu_pcie_width?: number | null;
+  gpu_pstate?: string | null;
+  gpu_fan_state?: "spinning" | "stopped" | "no_fan" | string | null;
+  gpu_throttle_reasons?: string[];
+  gpu_throttle_seconds?: Record<string, number>;
+  gpu_telemetry_source?: "nvml" | "nvidia-smi" | "adl" | "windows" | string | null;
+  gpu_kind?: "discrete" | "integrated" | string | null;
+  gpu_low_power?: boolean;
   disk_read_mb_s?: number;
   disk_write_mb_s?: number;
   uptime_seconds: number;
@@ -291,4 +301,58 @@ export interface CostAnalyticsResponse {
   }>;
   local_reference: ModelRate;
 }
+
+export interface HistoryEventTop {
+  provider: string;
+  label: string;
+  tokens: number;
+}
+
+export interface HistoryResourceEvent {
+  kind: "cpu" | "gpu" | "gpu_temp" | "ram" | "vram";
+  from: string;
+  to: string;
+  duration_seconds: number;
+  peak: number;
+  peak_at: string;
+  threshold: number;
+  unit: "%" | "°C" | string;
+  top: HistoryEventTop | null;
+}
+
+export interface HistoryGapEvent {
+  kind: "gap";
+  from: string;
+  to: string;
+  duration_seconds: number;
+}
+
+export type HistoryEvent = HistoryResourceEvent | HistoryGapEvent;
+
+export interface HistoryEventsResponse {
+  range: TimeRange;
+  generated_at: string;
+  gap_threshold_seconds: number;
+  events: HistoryEvent[];
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+}
+
+export interface McpSettingsResponse {
+  enabled: boolean;
+  last_access_at: string | null;
+  last_client: string | null;
+  last_tool: string | null;
+  calls_since_start: number;
+  server_name: string;
+  command: string;
+  args: string[];
+  config_json: string;
+  agent_prompt: string;
+  tools: McpToolInfo[];
+}
+
 

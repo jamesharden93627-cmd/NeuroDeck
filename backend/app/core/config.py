@@ -29,6 +29,10 @@ class Settings:
         # 体验：1 秒刷新可以看清流式 token 变化，同时避免按模型 token 频率重采硬件。
         os.getenv("NEURODECK_COLLECTION_INTERVAL", "1")
     )
+    idle_collection_interval_seconds: float = max(
+        1.0,
+        float(os.getenv("NEURODECK_IDLE_COLLECTION_INTERVAL", "5")),
+    )
     history_sample_interval_seconds: float = max(
         1.0,
         float(os.getenv("NEURODECK_HISTORY_SAMPLE_INTERVAL", "10")),

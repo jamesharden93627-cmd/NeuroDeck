@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useCodexAnalytics } from "../../hooks/useCodexAnalytics";
 import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatDuration, formatPercent } from "../../utils/format";
+import { buildGapAwarePaths, findNearestTimePoint, maxGapMsForRange } from "../../utils/historyGaps";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
 import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon, OpenCodeIcon } from "../icons/Icons";
 
@@ -561,11 +562,46 @@ export function VitalsInspector({
     targetAction = isZh ? "进入硬件遥测" : "Hardware Telemetry";
     sessionHeadTitle = isZh ? "加速架构与传感器" : "Architecture & Telemetry";
 
+    const powerText =
+      hw.gpu_power_w !== null
+        ? hw.gpu_power_limit_w != null && hw.gpu_power_limit_w > 0
+          ? `${hw.gpu_power_w.toFixed(0)} / ${hw.gpu_power_limit_w.toFixed(0)} W`
+          : `${hw.gpu_power_w} W`
+        : "N/A";
+    const fanText =
+      hw.gpu_fan_state === "no_fan"
+        ? isZh ? "无风扇" : "No Fan"
+        : hw.gpu_fan_percent !== null
+          ? hw.gpu_fan_state === "stopped" || hw.gpu_fan_percent === 0
+            ? isZh ? "风扇 0% · 停转" : "Fan 0% · Stopped"
+            : isZh ? `风扇 ${hw.gpu_fan_percent.toFixed(0)}%` : `Fan ${hw.gpu_fan_percent.toFixed(0)}%`
+          : "";
+    const pcieText =
+      hw.gpu_pcie_gen && hw.gpu_pcie_width ? `PCIe Gen${hw.gpu_pcie_gen}×${hw.gpu_pcie_width}` : "";
+    const powerSub = [
+      hw.gpu_clock_mhz != null && hw.gpu_clock_mhz > 0 ? `${hw.gpu_clock_mhz.toFixed(0)} MHz` : "",
+      hw.gpu_pstate ?? "",
+      fanText,
+      pcieText,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const throttleList = hw.gpu_throttle_reasons ?? [];
+
     stats = [
       {
         label: isZh ? "GPU 核心负载" : "GPU Core Load",
         value: `${hw.gpu_usage}%`,
-        sub: isZh ? "实时算力占用" : "Compute load",
+        sub:
+          throttleList.length > 0
+            ? isZh
+              ? `降频: ${throttleList.join(", ")}`
+              : `Throttled: ${throttleList.join(", ")}`
+            : hw.gpu_low_power
+              ? isZh ? "低功耗退避中" : "Low-power backoff"
+              : hw.gpu_telemetry_source
+                ? `${isZh ? "采集源" : "Source"}: ${hw.gpu_telemetry_source.toUpperCase()}`
+                : isZh ? "实时算力占用" : "Compute load",
       },
       {
         label: isZh ? "显存使用率 (VRAM)" : "VRAM Allocation",
@@ -586,13 +622,8 @@ export function VitalsInspector({
       },
       {
         label: isZh ? "实时运行功耗" : "Power Draw",
-        value: hw.gpu_power_w !== null ? `${hw.gpu_power_w} W` : "N/A",
-        sub:
-          hw.gpu_clock_mhz != null && hw.gpu_clock_mhz > 0
-            ? `${hw.gpu_clock_mhz.toFixed(0)} MHz${hw.gpu_fan_percent !== null ? ` · 风扇 ${hw.gpu_fan_percent.toFixed(0)}%` : ""}`
-            : isZh
-              ? "板载功耗传感器"
-              : "Board power draw",
+        value: powerText,
+        sub: powerSub || (isZh ? "板载功耗传感器" : "Board power draw"),
       },
     ];
 
@@ -794,44 +825,54 @@ export function VitalsInspector({
     );
   }
 
-  // 计算波形图 SVG 坐标
+  // 计算波形图 SVG 坐标（基于真实时间戳定位并在空档处断开，不把停采时段拉成直线）
   const chartHeight = 110;
   const chartWidth = 100;
   const safeChartValues = waveformValues.length > 0 ? waveformValues : [0, 0];
   const chartMin = Math.min(...safeChartValues);
   const chartMax = Math.max(...safeChartValues);
-  const chartSpan = chartMax - chartMin || (chartMax > 0 ? chartMax : 1);
 
-  const chartPoints = safeChartValues.map((val, idx) => {
-    const x = safeChartValues.length > 1 ? (idx / (safeChartValues.length - 1)) * chartWidth : 50;
-    const norm = (val - chartMin) / chartSpan;
-    const y = 8 + (1 - norm) * (chartHeight - 20);
-    return { x, y };
+  const timedWave =
+    history.length === waveformValues.length && history.length >= 2
+      ? waveformValues.map((val, idx) => ({
+          timeMs: Date.parse(history[idx].timestamp),
+          value: val,
+          sourceIndex: idx,
+        }))
+      : safeChartValues.map((val, idx) => ({
+          timeMs: idx * 60_000,
+          value: val,
+          sourceIndex: idx,
+        }));
+
+  const waveGeom = buildGapAwarePaths(timedWave, {
+    width: chartWidth,
+    height: chartHeight,
+    padX: 0,
+    padY: 8,
+    minVal: chartMin,
+    maxVal: chartMax === chartMin ? chartMin + (chartMax > 0 ? chartMax : 1) : chartMax,
+    maxGapMs: history.length === waveformValues.length ? maxGapMsForRange(range) : Number.MAX_SAFE_INTEGER,
   });
-
-  const chartLineD = chartPoints.length > 0
-    ? `M ${chartPoints.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L ")}`
-    : "";
-
-  const chartAreaD = chartPoints.length > 0
-    ? `${chartLineD} L ${chartWidth},${chartHeight} L 0,${chartHeight} Z`
-    : "";
 
   // 鼠标交互游标事件
   const handleChartMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!chartSvgRef.current || safeChartValues.length <= 1) return;
+    if (!chartSvgRef.current || waveGeom.flatPoints.length <= 1) return;
     const rect = chartSvgRef.current.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const idx = Math.round(relX * (safeChartValues.length - 1));
-    setHoverChartIndex(idx);
+    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * chartWidth;
+    const nearest = findNearestTimePoint(waveGeom.flatPoints, relX);
+    if (nearest) setHoverChartIndex(nearest.sourceIndex);
   };
 
   const handleChartMouseLeave = () => {
     setHoverChartIndex(null);
   };
 
-  const activeWavePt = hoverChartIndex !== null && chartPoints[hoverChartIndex] ? chartPoints[hoverChartIndex] : null;
+  const activeWavePt =
+    hoverChartIndex !== null
+      ? waveGeom.flatPoints.find((p) => p.sourceIndex === hoverChartIndex) ?? null
+      : null;
   const activeWaveVal = hoverChartIndex !== null && safeChartValues[hoverChartIndex] !== undefined ? safeChartValues[hoverChartIndex] : null;
 
   const getWaveTimeLabel = (idx: number) => {
@@ -1052,21 +1093,35 @@ export function VitalsInspector({
               <line x1="0" y1="58" x2="100" y2="58" stroke="var(--v-svg-grid)" strokeDasharray="2,2" strokeWidth="0.5" />
               <line x1="0" y1="92" x2="100" y2="92" stroke="var(--v-svg-grid)" strokeDasharray="2,2" strokeWidth="0.5" />
 
-              {chartAreaD && (
-                <path d={chartAreaD} fill={`url(#inspector-wave-grad-${chartGradId})`} />
-              )}
-
-              {chartLineD && (
-                <path
-                  d={chartLineD}
-                  fill="none"
-                  stroke={tintColor}
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
+              {waveGeom.gaps.map((gap, idx) => (
+                <rect
+                  key={`wave-gap-${idx}`}
+                  x={gap.x1}
+                  y={0}
+                  width={Math.max(1, gap.x2 - gap.x1)}
+                  height={chartHeight}
+                  className="chart-gap-band"
                 />
-              )}
+              ))}
+
+              {waveGeom.segments.map((seg, idx) => (
+                <g key={`wave-seg-${idx}`}>
+                  {seg.areaD && (
+                    <path d={seg.areaD} fill={`url(#inspector-wave-grad-${chartGradId})`} />
+                  )}
+                  {seg.lineD && (
+                    <path
+                      d={seg.lineD}
+                      fill="none"
+                      stroke={tintColor}
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      vectorEffect="non-scaling-stroke"
+                    />
+                  )}
+                </g>
+              ))}
 
               {/* 鼠标悬停标尺虚线 */}
               {activeWavePt && (

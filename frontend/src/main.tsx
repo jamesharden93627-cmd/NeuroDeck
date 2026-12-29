@@ -7,6 +7,7 @@ import "./styles/global.css";
 import "./styles/redesign.css";
 import "./styles/vitals.css";
 import "./styles/light-theme.css";
+import "./styles/upgrades.css";
 
 const root = document.getElementById("root");
 

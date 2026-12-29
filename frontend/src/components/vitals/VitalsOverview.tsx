@@ -77,6 +77,7 @@ export function VitalsOverview({
   const ocUsage = oc ? getRangeUsage(oc, range) : { total_tokens: 0, input_tokens: 0, output_tokens: 0, cached_tokens: 0, reasoning_tokens: 0, interactions: 0, exact_completions: 0 };
 
   // 提取各指标的历史波形数据（保持与主指标一致的量纲）
+  const historyTimestamps = history.map((p) => p.timestamp);
   const ollamaSpark = history.map((p) => p.ollama_tokens ?? 0);
   const llamaSpark = history.map((p) => p.llama_tokens ?? 0);
   const codexSpark = history.map((p) => p.codex_tokens ?? 0);
@@ -150,6 +151,8 @@ export function VitalsOverview({
                   },
             ]}
             sparklineValues={ollamaSpark}
+            sparklineTimestamps={historyTimestamps}
+            range={range}
             tintColor="var(--v-cyan)"
             isSelected={selectedCard === "ollama"}
             onClick={() => setSelectedCard("ollama")}
@@ -180,6 +183,8 @@ export function VitalsOverview({
                   },
             ]}
             sparklineValues={llamaSpark}
+            sparklineTimestamps={historyTimestamps}
+            range={range}
             tintColor="#10b981"
             isSelected={selectedCard === "llama"}
             onClick={() => setSelectedCard("llama")}
@@ -202,6 +207,8 @@ export function VitalsOverview({
               { label: isZh ? "缓存" : "Cached", value: formatCompact(codexUsage.cached_tokens) },
             ]}
             sparklineValues={codexSpark}
+            sparklineTimestamps={historyTimestamps}
+            range={range}
             tintColor="var(--v-purple)"
             isSelected={selectedCard === "codex"}
             onClick={() => setSelectedCard("codex")}
@@ -231,6 +238,8 @@ export function VitalsOverview({
               { label: isZh ? "缓存" : "Cached", value: formatCompact(agUsage.cached_tokens) },
             ]}
             sparklineValues={agSpark}
+            sparklineTimestamps={historyTimestamps}
+            range={range}
             tintColor="var(--v-amber)"
             isSelected={selectedCard === "antigravity"}
             onClick={() => setSelectedCard("antigravity")}
@@ -268,6 +277,8 @@ export function VitalsOverview({
               { label: isZh ? "缓存" : "Cached", value: formatCompact(ccUsage.cached_tokens) },
             ]}
             sparklineValues={ccSpark}
+            sparklineTimestamps={historyTimestamps}
+            range={range}
             tintColor="var(--v-coral)"
             isSelected={selectedCard === "claude_code"}
             onClick={() => setSelectedCard("claude_code")}
@@ -305,6 +316,8 @@ export function VitalsOverview({
               { label: isZh ? "缓存" : "Cached", value: formatCompact(ocUsage.cached_tokens) },
             ]}
             sparklineValues={ocSpark}
+            sparklineTimestamps={historyTimestamps}
+            range={range}
             tintColor="#38bdf8"
             isSelected={selectedCard === "opencode"}
             onClick={() => setSelectedCard("opencode")}
@@ -358,6 +371,8 @@ export function VitalsOverview({
                     : { label: isZh ? "GPU 负载" : "GPU Load", value: hw.gpu_available ? `${hw.gpu_usage.toFixed(0)}%` : "—" },
                 ]}
                 sparklineValues={vramSpark}
+                sparklineTimestamps={historyTimestamps}
+                range={range}
                 tintColor="var(--v-pink)"
                 isSelected={selectedCard === "gpu"}
                 onClick={() => setSelectedCard("gpu")}
@@ -403,6 +418,8 @@ export function VitalsOverview({
               { label: "Ollama / llama", value: `${formatCompact(olTotal)} / ${formatCompact(llamaTotal)}` },
             ]}
             sparklineValues={volumeSpark}
+            sparklineTimestamps={historyTimestamps}
+            range={range}
             tintColor="var(--v-blue)"
             isSelected={selectedCard === "volume"}
             onClick={() => setSelectedCard("volume")}
