@@ -2,10 +2,13 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useAntigravityAnalytics } from "../../hooks/useAntigravityAnalytics";
-import type { CodexModelUsage, CodexWorkspaceUsage } from "../../types/codexAnalytics";
+import { useHoverFreeze } from "../../hooks/useHoverFreeze";
+import type { CodexModelUsage, CodexSessionUsage, CodexWorkspaceUsage } from "../../types/codexAnalytics";
 import type { TimeRange } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
 import { CodexInsights } from "./CodexInsights";
+
+const getSessionKey = (s: CodexSessionUsage) => s.session_id;
 
 interface AntigravityAnalyticsProps {
   range: TimeRange;
@@ -44,6 +47,7 @@ function RankedUsage({ label, usage, rank, meta, tintColor }: RankedUsageProps) 
 export function AntigravityAnalytics({ range }: AntigravityAnalyticsProps) {
   const { t, i18n } = useTranslation();
   const { data, loading, error } = useAntigravityAnalytics(range);
+  const sessionFreeze = useHoverFreeze(data?.sessions ?? [], getSessionKey);
   const locale = i18n.resolvedLanguage?.startsWith("zh") ? "zh-CN" : "en-US";
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const dateTimeFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
@@ -192,10 +196,19 @@ export function AntigravityAnalytics({ range }: AntigravityAnalyticsProps) {
                   <span className="eyeline">SESSION / 03</span>
                   <h3>{isZh ? "高用量会话排行" : "Heavy Sessions"}</h3>
                 </div>
-                <small>TOP 12</small>
+                <div className="live-table-meta">
+                  {sessionFreeze.pendingCount > 0 ? (
+                    <button type="button" className="freeze-pending-pill" onClick={sessionFreeze.flush}>
+                      {isZh ? `+${sessionFreeze.pendingCount} 新会话` : `+${sessionFreeze.pendingCount} new`}
+                    </button>
+                  ) : sessionFreeze.frozen ? (
+                    <span className="freeze-status-pill">{isZh ? "已冻结" : "Frozen"}</span>
+                  ) : null}
+                  <small>TOP 12</small>
+                </div>
               </header>
-              {data.sessions.length ? (
-                <div className="ledger-session-scroll">
+              {sessionFreeze.rows.length ? (
+                <div className="ledger-session-scroll" {...sessionFreeze.containerProps}>
                   <table>
                     <thead>
                       <tr>
@@ -206,7 +219,7 @@ export function AntigravityAnalytics({ range }: AntigravityAnalyticsProps) {
                       </tr>
                     </thead>
                     <tbody>
-                      {data.sessions.map((session) => (
+                      {sessionFreeze.rows.map((session) => (
                         <tr key={session.session_id}>
                           <td>
                             <strong>{session.session}</strong>

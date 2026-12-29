@@ -1,12 +1,15 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { McpSettingsModal } from "./components/common/McpSettingsModal";
+import { ShortcutsModal } from "./components/common/ShortcutsModal";
 import { AntigravityDetail, ClaudeCodeDetail, CodexDetail, HardwareDetail, LlamaDetail, OllamaDetail, OpenCodeDetail } from "./components/details/DetailViews";
 import { HudView } from "./components/hud/HudView";
 import { OperationsView } from "./components/operations/OperationsView";
 import { VitalsHeader } from "./components/vitals/VitalsHeader";
 import { VitalsOverview } from "./components/vitals/VitalsOverview";
 import { useDashboard } from "./hooks/useDashboard";
+import { useShortcuts } from "./hooks/useShortcuts";
 import { useTheme } from "./hooks/useTheme";
 import type { DashboardView, TimeRange } from "./types/dashboard";
 
@@ -15,6 +18,8 @@ export function App() {
   const [range, setRange] = useState<TimeRange>("24H");
   const [view, setView] = useState<DashboardView>("overview");
   const [hudMode, setHudMode] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
   const {
     snapshot,
@@ -26,6 +31,26 @@ export function App() {
     activityLoading,
     activityError,
   } = useDashboard(range);
+
+  const handleToggleShortcuts = useCallback(() => {
+    setShortcutsOpen((prev) => !prev);
+  }, []);
+
+  const handleEscape = useCallback(() => {
+    if (shortcutsOpen) {
+      setShortcutsOpen(false);
+    } else if (mcpOpen) {
+      setMcpOpen(false);
+    }
+  }, [shortcutsOpen, mcpOpen]);
+
+  useShortcuts({
+    currentView: view,
+    hudMode,
+    onNavigate: setView,
+    onToggleHelp: handleToggleShortcuts,
+    onEscape: handleEscape,
+  });
 
   const detailProps = { snapshot, history, tokenActivity, range, historyLoading, activityLoading, onNavigate: setView };
 
@@ -57,6 +82,8 @@ export function App() {
         onNavigate={setView}
         onRangeChange={setRange}
         onEnterHud={() => setHudMode(true)}
+        onOpenMcp={() => setMcpOpen(true)}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       <main className="vitals-main">
@@ -96,6 +123,9 @@ export function App() {
           </div>
         )}
       </main>
+
+      <McpSettingsModal open={mcpOpen} onClose={() => setMcpOpen(false)} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }

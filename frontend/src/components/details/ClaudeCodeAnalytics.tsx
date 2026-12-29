@@ -2,9 +2,12 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useClaudeCodeAnalytics } from "../../hooks/useClaudeCodeAnalytics";
+import { useHoverFreeze } from "../../hooks/useHoverFreeze";
 import type { TimeRange } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
 import { CodexInsights } from "./CodexInsights";
+
+const getSessionKey = (s: { session_id: string }) => s.session_id;
 
 interface ClaudeCodeAnalyticsProps {
   range: TimeRange;
@@ -15,6 +18,7 @@ interface ClaudeCodeAnalyticsProps {
 export function ClaudeCodeAnalytics({ range, provider = "claude_code" }: ClaudeCodeAnalyticsProps) {
   const { t, i18n } = useTranslation();
   const { data, loading, error } = useClaudeCodeAnalytics(range, provider);
+  const sessionFreeze = useHoverFreeze((data?.sessions ?? []).slice(0, 10), getSessionKey);
   const isOpenCode = provider === "opencode";
   const brandName = isOpenCode ? "OpenCode" : "Claude Code";
   const localEngineName = isOpenCode ? "llama.cpp / Ollama" : "Ollama";
@@ -192,13 +196,22 @@ export function ClaudeCodeAnalytics({ range, provider = "claude_code" }: ClaudeC
             </article>
           </div>
 
-          {data.sessions.length ? (
+          {sessionFreeze.rows.length ? (
             <article className="codex-ledger-subpanel" style={{ marginTop: "12px" }}>
               <div className="ledger-subhead">
                 <h3>{isZh ? "近期高消耗会话" : "Top Sessions"}</h3>
-                <span>{data.sessions.length}</span>
+                <div className="live-table-meta">
+                  {sessionFreeze.pendingCount > 0 ? (
+                    <button type="button" className="freeze-pending-pill" onClick={sessionFreeze.flush}>
+                      {isZh ? `+${sessionFreeze.pendingCount} 新会话` : `+${sessionFreeze.pendingCount} new`}
+                    </button>
+                  ) : sessionFreeze.frozen ? (
+                    <span className="freeze-status-pill">{isZh ? "已冻结行序" : "Frozen"}</span>
+                  ) : null}
+                  <span>{data.sessions.length}</span>
+                </div>
               </div>
-              <div className="ollama-requests-scroll">
+              <div className="ollama-requests-scroll" {...sessionFreeze.containerProps}>
                 <table>
                   <thead>
                     <tr>
@@ -211,7 +224,7 @@ export function ClaudeCodeAnalytics({ range, provider = "claude_code" }: ClaudeC
                     </tr>
                   </thead>
                   <tbody>
-                    {data.sessions.slice(0, 10).map((s) => (
+                    {sessionFreeze.rows.map((s) => (
                       <tr key={s.session_id}>
                         <td className="mono-cell">{s.session}</td>
                         <td className="mono-cell">

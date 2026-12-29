@@ -1,11 +1,18 @@
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { HardwareSnapshot, TrendPoint } from "../../types/dashboard";
+import type { HardwareSnapshot, TimeRange, TrendPoint } from "../../types/dashboard";
 import { formatDuration, formatPercent } from "../../utils/format";
+import {
+  buildGapAwarePaths,
+  findNearestTimePoint,
+  inferMaxGapMs,
+  maxGapMsForRange,
+} from "../../utils/historyGaps";
 
 interface HardwareLiveGridProps {
   hardware: HardwareSnapshot;
   history: TrendPoint[];
+  range?: TimeRange;
 }
 
 interface TelemetryChannel {
@@ -17,6 +24,46 @@ interface TelemetryChannel {
   available: boolean;
   values: number[];
   baseColor: string;
+}
+
+const THROTTLE_LABELS: Record<string, { zh: string; en: string }> = {
+  power_cap: { zh: "功耗墙", en: "Power cap" },
+  sw_thermal: { zh: "软件温控", en: "SW thermal" },
+  hw_thermal: { zh: "硬件温控", en: "HW thermal" },
+  hw_slowdown: { zh: "硬件降频", en: "HW slowdown" },
+  power_brake: { zh: "外部功率制动", en: "Power brake" },
+  sync_boost: { zh: "同步加速", en: "Sync boost" },
+  display_clock: { zh: "显示时钟", en: "Display clock" },
+};
+
+function labelThrottleReason(reason: string, isZh: boolean): string {
+  const hit = THROTTLE_LABELS[reason];
+  if (hit) return isZh ? hit.zh : hit.en;
+  return reason;
+}
+
+function formatFanReadout(hardware: HardwareSnapshot, isZh: boolean): string | null {
+  if (hardware.gpu_fan_state === "no_fan") {
+    return isZh ? "无风扇" : "No Fan";
+  }
+  if (hardware.gpu_fan_percent !== null) {
+    if (hardware.gpu_fan_state === "stopped" || hardware.gpu_fan_percent === 0) {
+      return isZh
+        ? `${hardware.gpu_fan_percent.toFixed(0)}% · 停转`
+        : `${hardware.gpu_fan_percent.toFixed(0)}% · Stopped`;
+    }
+    return `${hardware.gpu_fan_percent.toFixed(0)}%`;
+  }
+  return null;
+}
+
+function formatSourceLabel(source?: string | null): string | null {
+  if (!source) return null;
+  if (source === "nvml") return "NVML";
+  if (source === "adl") return "AMD ADL2";
+  if (source === "nvidia-smi") return "nvidia-smi";
+  if (source === "windows") return "Win Perf";
+  return source;
 }
 
 function resolveSemanticColor(percent: number, baseColor: string): { stroke: string; tone: "normal" | "warn" | "danger" } {
@@ -34,14 +81,23 @@ function formatAxisTime(ts?: string): string {
   }
 }
 
-export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
+export function HardwareLiveGrid({ hardware, history, range }: HardwareLiveGridProps) {
   const { i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const uid = useId().replace(/:/g, "_");
 
   // 4 张任务管理器波形图共享同一时间悬停游标，方便联动观察 GPU/VRAM/CPU/RAM 相关性
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
-  const tail = history.slice(-60);
+  const tail = history.slice(-80);
+
+  const timestampsMs = useMemo(
+    () => tail.map((p) => Date.parse(p.timestamp)),
+    [tail],
+  );
+  const maxGapMs = useMemo(
+    () => (range ? maxGapMsForRange(range) : inferMaxGapMs(timestampsMs)),
+    [range, timestampsMs],
+  );
 
   const ramPercent = formatPercent(hardware.ram_used_gb, hardware.ram_total_gb);
   const vramPercent = formatPercent(hardware.vram_used_gb, hardware.vram_total_gb);
@@ -62,15 +118,19 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
     [hardware.cpu_name, cpuCoresText, cpuClockText].filter(Boolean).join(" · ") ||
     (isZh ? "主机计算核心" : "Host CPU");
 
+  const gpuSubtitleParts = [
+    hardware.gpu_available ? hardware.gpu_name : isZh ? "未检测到独立显卡" : "No GPU detected",
+    hardware.gpu_kind === "discrete" ? (isZh ? "独显" : "dGPU") : hardware.gpu_kind === "integrated" ? (isZh ? "核显" : "iGPU") : "",
+    formatSourceLabel(hardware.gpu_telemetry_source) ?? "",
+    hardware.gpu_low_power ? (isZh ? "低功耗退避" : "Low Power") : "",
+  ].filter(Boolean);
+
+  // 色觉友好配色（参考 Argus）：青色 GPU、蓝色 VRAM、翠绿 CPU、紫色 RAM，避免同页相邻绿/红或纯重复色。
   const channels: TelemetryChannel[] = [
     {
       key: "gpu",
       title: isZh ? "GPU 算力" : "GPU COMPUTE",
-      subtitle: hardware.gpu_available
-        ? hardware.gpu_name
-        : isZh
-          ? "未检测到独立显卡"
-          : "No GPU detected",
+      subtitle: gpuSubtitleParts.join(" · "),
       currentPercent: hardware.gpu_available ? hardware.gpu_usage : 0,
       currentText: hardware.gpu_available ? `${hardware.gpu_usage.toFixed(0)}%` : "—",
       available: hardware.gpu_available,
@@ -97,7 +157,7 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
       currentText: `${hardware.cpu_usage.toFixed(0)}%`,
       available: true,
       values: tail.map((p) => p.cpu_usage ?? 0),
-      baseColor: "#22c55e",
+      baseColor: "#10b981",
     },
     {
       key: "ram",
@@ -107,7 +167,7 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
       currentText: `${ramPercent.toFixed(0)}%`,
       available: true,
       values: tail.map((p) => p.ram_usage ?? 0),
-      baseColor: "#22c55e",
+      baseColor: "#a855f7",
     },
   ];
 
@@ -119,7 +179,7 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
   const diskRead = hardware.disk_read_mb_s ?? 0;
   const diskWrite = hardware.disk_write_mb_s ?? 0;
 
-  // 智能传感器条：真实展示 NVIDIA / AMD ADL2 传感器与核心主机指标
+  // 智能传感器条：真实展示 NVIDIA NVML / AMD ADL2 传感器与核心主机指标
   const sensorItems: Array<{ label: string; value: string; tone?: "normal" | "warn" | "danger" }> = [];
   if (tempVal !== null) {
     sensorItems.push({
@@ -129,10 +189,31 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
     });
   }
   if (hardware.gpu_power_w !== null) {
-    sensorItems.push({ label: isZh ? "实时功耗" : "Board Power", value: `${hardware.gpu_power_w.toFixed(0)} W` });
+    const powerVal =
+      hardware.gpu_power_limit_w != null && hardware.gpu_power_limit_w > 0
+        ? `${hardware.gpu_power_w.toFixed(0)} / ${hardware.gpu_power_limit_w.toFixed(0)} W`
+        : `${hardware.gpu_power_w.toFixed(0)} W`;
+    const powerTone =
+      hardware.gpu_power_limit_w && hardware.gpu_power_w >= hardware.gpu_power_limit_w * 0.96
+        ? "warn"
+        : "normal";
+    sensorItems.push({ label: isZh ? "实时功耗" : "Board Power", value: powerVal, tone: powerTone });
   }
-  if (hardware.gpu_fan_percent !== null) {
-    sensorItems.push({ label: isZh ? "风扇转速" : "Fan Speed", value: `${hardware.gpu_fan_percent.toFixed(0)}%` });
+  const fanReadout = formatFanReadout(hardware, isZh);
+  if (fanReadout !== null) {
+    sensorItems.push({ label: isZh ? "风扇状态" : "Fan State", value: fanReadout });
+  }
+  if (hardware.gpu_clock_mhz != null && hardware.gpu_clock_mhz > 0) {
+    const clk = `${hardware.gpu_clock_mhz.toFixed(0)} MHz${hardware.gpu_pstate ? ` · ${hardware.gpu_pstate}` : ""}`;
+    sensorItems.push({ label: isZh ? "GPU 频率 / P-State" : "GPU Clock / P-State", value: clk });
+  } else if (hardware.gpu_pstate) {
+    sensorItems.push({ label: "GPU P-State", value: hardware.gpu_pstate });
+  }
+  if (hardware.gpu_pcie_gen && hardware.gpu_pcie_width) {
+    sensorItems.push({
+      label: isZh ? "PCIe 链路" : "PCIe Link",
+      value: `Gen${hardware.gpu_pcie_gen} ×${hardware.gpu_pcie_width}`,
+    });
   }
   if (hardware.cpu_cores_physical || hardware.cpu_cores_logical) {
     sensorItems.push({
@@ -166,27 +247,45 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
     value: formatDuration(hardware.uptime_seconds, i18n.resolvedLanguage),
   });
 
-  // 磁盘读/写实时波形数据
-  const diskReadSeries = tail.map((p) => p.disk_read_mb_s ?? 0);
-  const diskWriteSeries = tail.map((p) => p.disk_write_mb_s ?? 0);
-  const safeRead = diskReadSeries.length >= 2 ? diskReadSeries : [diskRead, diskRead];
-  const safeWrite = diskWriteSeries.length >= 2 ? diskWriteSeries : [diskWrite, diskWrite];
-  const diskCeiling = Math.max(20, Math.ceil((Math.max(diskRead, diskWrite, ...safeRead, ...safeWrite, 1) * 1.2) / 10) * 10);
+  const activeThrottles = hardware.gpu_throttle_reasons ?? [];
+  const cumulativeThrottles = Object.entries(hardware.gpu_throttle_seconds ?? {}).filter(([, sec]) => sec > 0);
+  const showThrottleStrip = activeThrottles.length > 0 || cumulativeThrottles.length > 0 || Boolean(hardware.gpu_low_power);
+
+  // 磁盘读/写实时波形数据（按真实时间戳分段，空档处断线不插值）
   const diskW = 840;
   const diskH = 92;
-  const buildDiskPath = (series: number[]) =>
-    series
-      .map((v, i) => {
-        const x = (i / Math.max(1, series.length - 1)) * diskW;
-        const y = 8 + (1 - Math.min(1, v / diskCeiling)) * (diskH - 16);
-        return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-      })
-      .join(" ");
-  const readLineD = buildDiskPath(safeRead);
-  const writeLineD = buildDiskPath(safeWrite);
-  const readAreaD = `${readLineD} L ${diskW} ${diskH} L 0 ${diskH} Z`;
-  const diskPeakRead = Math.max(diskRead, ...safeRead);
-  const diskPeakWrite = Math.max(diskWrite, ...safeWrite);
+  const diskReadTimed = tail.map((p, idx) => ({
+    timeMs: timestampsMs[idx],
+    value: p.disk_read_mb_s ?? 0,
+    sourceIndex: idx,
+  }));
+  const diskWriteTimed = tail.map((p, idx) => ({
+    timeMs: timestampsMs[idx],
+    value: p.disk_write_mb_s ?? 0,
+    sourceIndex: idx,
+  }));
+  const diskPeakRead = Math.max(diskRead, ...diskReadTimed.map((p) => p.value), 0);
+  const diskPeakWrite = Math.max(diskWrite, ...diskWriteTimed.map((p) => p.value), 0);
+  const diskCeiling = Math.max(20, Math.ceil((Math.max(diskPeakRead, diskPeakWrite, 1) * 1.2) / 10) * 10);
+
+  const readGeom = buildGapAwarePaths(diskReadTimed, {
+    width: diskW,
+    height: diskH,
+    padX: 0,
+    padY: 8,
+    minVal: 0,
+    maxVal: diskCeiling,
+    maxGapMs,
+  });
+  const writeGeom = buildGapAwarePaths(diskWriteTimed, {
+    width: diskW,
+    height: diskH,
+    padX: 0,
+    padY: 8,
+    minVal: 0,
+    maxVal: diskCeiling,
+    maxGapMs,
+  });
 
   return (
     <section className="hw-live-shell" aria-label={isZh ? "硬件实时遥测" : "Hardware Live Telemetry"}>
@@ -200,6 +299,46 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
         ))}
       </div>
 
+      {/* GPU 降频原因与低功耗退避状态条（辅助排查本地推理 tok/s 波动） */}
+      {showThrottleStrip ? (
+        <div className={`hw-throttle-strip ${activeThrottles.length > 0 ? "is-active" : ""}`} role="status">
+          <div className="hw-throttle-left">
+            {activeThrottles.length > 0 ? (
+              <>
+                <span className="hw-throttle-title">
+                  {isZh ? "GPU 正在降频：" : "GPU Throttling:"}
+                </span>
+                {activeThrottles.map((reason) => (
+                  <span key={reason} className="hw-throttle-chip is-warn">
+                    {labelThrottleReason(reason, isZh)}
+                  </span>
+                ))}
+              </>
+            ) : hardware.gpu_low_power ? (
+              <span className="hw-throttle-chip is-muted">
+                {isZh
+                  ? "GPU 处于低功耗退避状态（空闲降频轮询，最多复用 20 秒内读数）"
+                  : "GPU in low-power backoff (idle polling cached up to 20s)"}
+              </span>
+            ) : (
+              <span className="hw-throttle-title is-ok">
+                {isZh ? "当前无降频" : "No active throttling"}
+              </span>
+            )}
+          </div>
+          {cumulativeThrottles.length > 0 ? (
+            <div className="hw-throttle-totals">
+              <span>{isZh ? "本次运行累计降频：" : "Cumulative since start:"}</span>
+              {cumulativeThrottles.map(([reason, sec]) => (
+                <span key={reason} className="hw-throttle-total-item">
+                  {labelThrottleReason(reason, isZh)} <strong>{sec.toFixed(1)}s</strong>
+                </span>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
       {/* 主体：任务管理器风格 2×2 同步网格实时波形 */}
       <div className="hw-taskmgr-grid" onMouseLeave={() => setHoverIdx(null)}>
         {channels.map((ch) => (
@@ -207,6 +346,8 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
             key={ch.key}
             channel={ch}
             tail={tail}
+            timestampsMs={timestampsMs}
+            maxGapMs={maxGapMs}
             uid={`${uid}-${ch.key}`}
             hoverIdx={hoverIdx}
             onHover={setHoverIdx}
@@ -251,9 +392,33 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
             {[0.25, 0.5, 0.75].map((r) => (
               <line key={r} x1={0} y1={r * diskH} x2={diskW} y2={r * diskH} stroke="var(--v-svg-grid)" />
             ))}
-            <path d={readAreaD} fill={`url(#hw-disk-read-${uid})`} />
-            <path d={readLineD} fill="none" stroke="#06b6d4" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
-            <path d={writeLineD} fill="none" stroke="#f59e0b" strokeWidth="1.5" strokeDasharray="4 3" vectorEffect="non-scaling-stroke" />
+            {readGeom.gaps.map((gap, i) => (
+              <rect
+                key={`disk-gap-${i}`}
+                x={gap.x1}
+                y={0}
+                width={Math.max(2, gap.x2 - gap.x1)}
+                height={diskH}
+                className="chart-gap-band"
+              />
+            ))}
+            {readGeom.segments.map((seg, idx) => (
+              <g key={`read-seg-${idx}`}>
+                {seg.areaD ? <path d={seg.areaD} fill={`url(#hw-disk-read-${uid})`} /> : null}
+                <path d={seg.lineD} fill="none" stroke="#06b6d4" strokeWidth="1.8" vectorEffect="non-scaling-stroke" />
+              </g>
+            ))}
+            {writeGeom.segments.map((seg, idx) => (
+              <path
+                key={`write-seg-${idx}`}
+                d={seg.lineD}
+                fill="none"
+                stroke="#f59e0b"
+                strokeWidth="1.5"
+                strokeDasharray="4 3"
+                vectorEffect="non-scaling-stroke"
+              />
+            ))}
           </svg>
           <div className="hw-taskmgr-axis">
             <span>{formatAxisTime(tail[0]?.timestamp)}</span>
@@ -269,19 +434,22 @@ export function HardwareLiveGrid({ hardware, history }: HardwareLiveGridProps) {
 function TaskMgrChartCard({
   channel,
   tail,
+  timestampsMs,
+  maxGapMs,
   uid,
   hoverIdx,
   onHover,
 }: {
   channel: TelemetryChannel;
   tail: TrendPoint[];
+  timestampsMs: number[];
+  maxGapMs: number;
   uid: string;
   hoverIdx: number | null;
   onHover: (idx: number | null) => void;
 }) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const safeValues = channel.values.length >= 2 ? channel.values : [channel.currentPercent, channel.currentPercent];
-  const activeVal = hoverIdx !== null && safeValues[hoverIdx] !== undefined ? safeValues[hoverIdx] : channel.currentPercent;
+  const activeVal = hoverIdx !== null && channel.values[hoverIdx] !== undefined ? channel.values[hoverIdx] : channel.currentPercent;
   const activeTs = hoverIdx !== null && tail[hoverIdx]?.timestamp ? formatAxisTime(tail[hoverIdx].timestamp) : null;
 
   const { stroke, tone } = resolveSemanticColor(activeVal, channel.baseColor);
@@ -290,29 +458,46 @@ function TaskMgrChartCard({
   const height = 136;
   const padX = 2;
   const padY = 8;
-  const plotW = width - padX * 2;
   const plotH = height - padY * 2;
 
-  const points = safeValues.map((val, idx) => {
-    const x = padX + (safeValues.length > 1 ? (idx / (safeValues.length - 1)) * plotW : plotW / 2);
-    const clamped = Math.min(100, Math.max(0, val));
-    const y = padY + (1 - clamped / 100) * plotH;
-    return { x, y, val: clamped };
-  });
+  const timedSeries = useMemo(
+    () =>
+      channel.values.map((val, idx) => ({
+        timeMs: timestampsMs[idx],
+        value: Math.min(100, Math.max(0, val)),
+        sourceIndex: idx,
+      })),
+    [channel.values, timestampsMs],
+  );
 
-  const lineD = points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
-  const areaD = `${lineD} L ${points[points.length - 1].x.toFixed(1)} ${(height - padY).toFixed(1)} L ${points[0].x.toFixed(1)} ${(height - padY).toFixed(1)} Z`;
+  const geom = useMemo(
+    () =>
+      buildGapAwarePaths(timedSeries, {
+        width,
+        height,
+        padX,
+        padY,
+        minVal: 0,
+        maxVal: 100,
+        maxGapMs,
+      }),
+    [timedSeries, maxGapMs],
+  );
 
   const handleMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!svgRef.current || points.length < 2) return;
+    if (!svgRef.current || geom.flatPoints.length < 1) return;
     const rect = svgRef.current.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const rel = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    onHover(Math.round(rel * (points.length - 1)));
+    const relX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * width;
+    const nearest = findNearestTimePoint(geom.flatPoints, relX);
+    if (nearest) onHover(nearest.sourceIndex);
   };
 
-  const hoverPt = hoverIdx !== null && points[hoverIdx] ? points[hoverIdx] : null;
-  const lastPt = points[points.length - 1];
+  const hoverPt =
+    hoverIdx !== null
+      ? geom.flatPoints.find((p) => p.sourceIndex === hoverIdx) ?? null
+      : null;
+  const lastPt = geom.flatPoints[geom.flatPoints.length - 1] ?? null;
 
   return (
     <article className={`hw-taskmgr-card is-${tone}`}>
@@ -342,7 +527,7 @@ function TaskMgrChartCard({
         />
       </div>
 
-      {/* 任务管理器风格网格折线图 */}
+      {/* 任务管理器风格网格折线图（真实时间戳 X 轴 + 空档断线） */}
       <div className="hw-taskmgr-canvas">
         <svg
           ref={svgRef}
@@ -392,16 +577,32 @@ function TaskMgrChartCard({
             );
           })}
 
-          {/* 面积与主线 */}
-          <path d={areaD} fill={`url(#hw-area-${uid})`} />
-          <path
-            d={lineD}
-            fill="none"
-            stroke={stroke}
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
+          {/* 未采集空档遮罩 */}
+          {geom.gaps.map((gap, i) => (
+            <rect
+              key={`gap-${i}`}
+              x={gap.x1}
+              y={0}
+              width={Math.max(2, gap.x2 - gap.x1)}
+              height={height}
+              className="chart-gap-band"
+            />
+          ))}
+
+          {/* 分段面积与主线（跨空档断开） */}
+          {geom.segments.map((seg, idx) => (
+            <g key={`seg-${idx}`}>
+              {seg.areaD ? <path d={seg.areaD} fill={`url(#hw-area-${uid})`} /> : null}
+              <path
+                d={seg.lineD}
+                fill="none"
+                stroke={stroke}
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            </g>
+          ))}
 
           {/* 同步悬停标尺 */}
           {hoverPt ? (

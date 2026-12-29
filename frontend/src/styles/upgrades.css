@@ -1,0 +1,714 @@
+/* ==========================================================================
+   Argus-inspired Telemetry, History Events, MCP Modal & Accessibility Styles
+   Covers both dark mode and [data-theme="light"] with >= 3:1 status contrast.
+   ========================================================================== */
+
+/* 1. Keyboard Focus Rings & Selected Leading Accent Bars (Argus Design Rules) */
+.vitals-app button:focus-visible,
+.vitals-app [role="button"]:focus-visible,
+.vitals-app input:focus-visible,
+.vitals-app select:focus-visible,
+.vitals-app summary:focus-visible {
+  outline: 2px solid var(--v-cyan);
+  outline-offset: 2px;
+}
+
+.vitals-card.is-selected {
+  box-shadow:
+    inset 3px 0 0 var(--card-tint, var(--v-cyan)),
+    0 0 0 1px var(--v-border-active);
+}
+
+:root[data-theme="light"] .vitals-card.is-selected {
+  box-shadow:
+    inset 3px 0 0 var(--card-tint, var(--v-cyan)),
+    0 2px 10px rgba(15, 23, 42, 0.08),
+    0 0 0 1px rgba(15, 23, 42, 0.16);
+}
+
+.vitals-app tbody tr.is-selected,
+.vitals-app tbody tr:focus-visible {
+  background: rgba(6, 182, 212, 0.1);
+  box-shadow: inset 3px 0 0 var(--v-cyan);
+}
+
+:root[data-theme="light"] .vitals-app tbody tr.is-selected,
+:root[data-theme="light"] .vitals-app tbody tr:focus-visible {
+  background: rgba(8, 145, 178, 0.1);
+  box-shadow: inset 3px 0 0 #0891b2;
+}
+
+/* Light theme >= 3:1 contrast enforcement on status indicators & pills */
+:root[data-theme="light"] .signal-dot.tone-ok,
+:root[data-theme="light"] .status-dot.is-online {
+  background: #15803d;
+}
+
+:root[data-theme="light"] .signal-dot.tone-warn,
+:root[data-theme="light"] .status-dot.is-idle {
+  background: #b45309;
+}
+
+:root[data-theme="light"] .signal-dot.tone-error,
+:root[data-theme="light"] .status-dot.is-offline {
+  background: #b91c1c;
+}
+
+:root[data-theme="light"] .req-status-pill.is-ok {
+  color: #15803d;
+  background: rgba(21, 128, 61, 0.12);
+  border-color: rgba(21, 128, 61, 0.35);
+}
+
+:root[data-theme="light"] .req-status-pill.is-warn {
+  color: #b45309;
+  background: rgba(180, 83, 9, 0.12);
+  border-color: rgba(180, 83, 9, 0.35);
+}
+
+:root[data-theme="light"] .req-status-pill.is-err {
+  color: #b91c1c;
+  background: rgba(185, 28, 28, 0.12);
+  border-color: rgba(185, 28, 28, 0.35);
+}
+
+/* 2. Header MCP & Shortcuts Buttons */
+.mcp-header-btn {
+  gap: 5px;
+}
+
+.shortcut-header-btn {
+  min-width: 28px;
+  justify-content: center;
+  padding: 4px 7px;
+  font-family: var(--v-font-mono);
+}
+
+/* 3. SVG Recording Gap Band */
+.chart-gap-band {
+  fill: rgba(148, 163, 184, 0.08);
+  stroke: rgba(148, 163, 184, 0.22);
+  stroke-dasharray: 3 3;
+  stroke-width: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+
+:root[data-theme="light"] .chart-gap-band {
+  fill: rgba(15, 23, 42, 0.055);
+  stroke: rgba(15, 23, 42, 0.16);
+}
+
+/* 4. GPU Throttle & Low-Power Strip */
+.hw-throttle-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card);
+  font-size: 12px;
+}
+
+.hw-throttle-strip.is-active {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.08);
+}
+
+:root[data-theme="light"] .hw-throttle-strip.is-active {
+  border-color: rgba(180, 83, 9, 0.4);
+  background: rgba(217, 119, 6, 0.09);
+}
+
+.hw-throttle-left,
+.hw-throttle-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.hw-throttle-title {
+  font-weight: 600;
+  color: var(--v-amber);
+}
+
+.hw-throttle-title.is-ok {
+  color: var(--v-green);
+}
+
+.hw-throttle-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.hw-throttle-chip.is-warn {
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fbbf24;
+}
+
+:root[data-theme="light"] .hw-throttle-chip.is-warn {
+  background: rgba(180, 83, 9, 0.12);
+  border-color: rgba(180, 83, 9, 0.35);
+  color: #b45309;
+}
+
+.hw-throttle-chip.is-muted {
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px dashed var(--v-border-hover);
+  color: var(--v-ink-2);
+}
+
+.hw-throttle-totals {
+  color: var(--v-ink-2);
+  font-size: 11.5px;
+}
+
+.hw-throttle-total-item strong {
+  color: var(--v-ink);
+  font-family: var(--v-font-mono);
+}
+
+/* 5. History Events & Recording Gaps Panel */
+.history-events-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.history-events-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--v-ink-3);
+}
+
+.history-events-empty {
+  padding: 18px 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--v-border);
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--v-ink-2);
+}
+
+.history-events-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.history-event-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card-hover);
+  font-size: 12.5px;
+}
+
+.history-event-row.is-gap {
+  border-style: dashed;
+  border-color: var(--v-border-hover);
+  background: transparent;
+  color: var(--v-ink-2);
+}
+
+.he-left,
+.he-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.he-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--v-border);
+  color: var(--v-ink);
+}
+
+:root[data-theme="light"] .he-badge {
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.he-badge.is-gap {
+  color: var(--v-ink-2);
+  border-style: dashed;
+}
+
+.he-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.he-window {
+  font-family: var(--v-font-mono);
+  font-size: 12px;
+  color: var(--v-ink);
+}
+
+.history-event-row.is-gap .he-window {
+  color: var(--v-ink-2);
+}
+
+.he-duration-chip,
+.he-duration {
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  color: var(--v-ink-2);
+}
+
+.he-peak {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  font-family: var(--v-font-mono);
+}
+
+.he-peak strong {
+  color: var(--v-ink);
+  font-size: 13px;
+}
+
+.he-peak small {
+  color: var(--v-ink-3);
+  font-size: 11px;
+}
+
+.he-top-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  background: rgba(6, 182, 212, 0.12);
+  border: 1px solid rgba(6, 182, 212, 0.3);
+  color: var(--v-ink);
+}
+
+:root[data-theme="light"] .he-top-pill {
+  background: rgba(8, 145, 178, 0.1);
+  border-color: rgba(8, 145, 178, 0.3);
+  color: #0e7490;
+}
+
+/* 6. Hover-Freeze Pills on Live Tables */
+.live-table-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.freeze-status-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--v-ink-2);
+  background: rgba(148, 163, 184, 0.12);
+  border: 1px solid var(--v-border);
+}
+
+.freeze-pending-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  color: #ffffff;
+  background: var(--v-cyan);
+  border: 1px solid transparent;
+  transition: opacity 0.15s ease;
+}
+
+.freeze-pending-pill:hover {
+  opacity: 0.9;
+}
+
+:root[data-theme="light"] .freeze-pending-pill {
+  background: #0e7490;
+}
+
+/* 7. Shared Modal Backdrop & Card (MCP Settings + Shortcuts Help) */
+.nd-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 8, 12, 0.68);
+  backdrop-filter: blur(6px);
+}
+
+.nd-modal-card {
+  width: min(680px, 100%);
+  max-height: 86vh;
+  overflow-y: auto;
+  border-radius: 14px;
+  border: 1px solid var(--v-border-hover);
+  background: var(--v-card);
+  color: var(--v-ink);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.45);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.shortcuts-modal-card {
+  width: min(480px, 100%);
+}
+
+:root[data-theme="light"] .nd-modal-card {
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+}
+
+.nd-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.nd-modal-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--v-ink);
+}
+
+.nd-modal-sub {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--v-ink-2);
+  line-height: 1.45;
+}
+
+.nd-modal-close {
+  border: 1px solid var(--v-border);
+  background: transparent;
+  color: var(--v-ink-2);
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.nd-modal-close:hover {
+  color: var(--v-ink);
+  border-color: var(--v-border-hover);
+}
+
+.nd-modal-error {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.12);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+:root[data-theme="light"] .nd-modal-error {
+  color: #b91c1c;
+  background: rgba(185, 28, 28, 0.08);
+  border-color: rgba(185, 28, 28, 0.3);
+}
+
+.nd-modal-loading {
+  padding: 20px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--v-ink-2);
+}
+
+.nd-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* MCP Toggle Card */
+.mcp-toggle-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card-hover);
+}
+
+.mcp-toggle-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mcp-toggle-copy strong {
+  font-size: 13.5px;
+  color: var(--v-ink);
+}
+
+.mcp-toggle-copy small {
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+  line-height: 1.45;
+}
+
+.mcp-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid var(--v-border-hover);
+  background: var(--v-raised);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.mcp-switch.is-on {
+  background: var(--v-cyan);
+  border-color: var(--v-cyan);
+}
+
+.mcp-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 0.18s ease;
+}
+
+.mcp-switch.is-on .mcp-switch-thumb {
+  transform: translateX(20px);
+}
+
+/* MCP Audit Status Grid */
+.mcp-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mcp-status-item {
+  padding: 9px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card-hover);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mcp-status-item span {
+  font-size: 11px;
+  color: var(--v-ink-3);
+}
+
+.mcp-status-item strong {
+  font-size: 12.5px;
+  font-family: var(--v-font-mono);
+  color: var(--v-ink);
+  word-break: break-all;
+}
+
+.mcp-status-item strong.is-ok {
+  color: var(--v-green);
+}
+
+.mcp-status-item strong.is-muted {
+  color: var(--v-ink-2);
+}
+
+:root[data-theme="light"] .mcp-status-item strong.is-ok {
+  color: #15803d;
+}
+
+/* MCP Config Block */
+.mcp-config-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mcp-config-head,
+.mcp-tools-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v-ink-2);
+}
+
+.mcp-copy-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.mcp-action-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--v-border-hover);
+  background: var(--v-card-hover);
+  color: var(--v-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mcp-action-btn:hover {
+  border-color: var(--v-cyan);
+}
+
+.mcp-action-btn.is-primary {
+  background: var(--v-cyan);
+  border-color: var(--v-cyan);
+  color: #0b1117;
+}
+
+:root[data-theme="light"] .mcp-action-btn.is-primary {
+  background: #0e7490;
+  border-color: #0e7490;
+  color: #ffffff;
+}
+
+.mcp-code-block {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--v-border);
+  background: rgba(0, 0, 0, 0.25);
+  font-family: var(--v-font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+  color: var(--v-ink);
+}
+
+:root[data-theme="light"] .mcp-code-block {
+  background: #f1f5f9;
+}
+
+.mcp-tools-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.mcp-tools-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card-hover);
+}
+
+.mcp-tools-list code {
+  font-family: var(--v-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v-cyan);
+}
+
+.mcp-tools-list span {
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+  line-height: 1.4;
+}
+
+/* Shortcuts List */
+.shortcuts-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card-hover);
+  font-size: 12.5px;
+}
+
+.shortcut-desc {
+  color: var(--v-ink);
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.shortcut-key-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut-plus {
+  color: var(--v-ink-3);
+  font-size: 11px;
+}
+
+.shortcut-keys kbd {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--v-border-hover);
+  background: var(--v-card);
+  font-family: var(--v-font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--v-ink);
+}

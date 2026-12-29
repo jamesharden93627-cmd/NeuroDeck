@@ -19,6 +19,10 @@ export const emptySnapshot: OverviewSnapshot = {
   opencode: { ...emptyProvider, provider: "opencode" },
   hardware: { cpu_name: "", cpu_cores_physical: 0, cpu_cores_logical: 0, cpu_usage: 0, cpu_frequency_mhz: 0, ram_used_gb: 0, ram_total_gb: 0,
     gpu_available: false, gpu_name: "", gpu_usage: 0, vram_used_gb: 0, vram_total_gb: 0,
-    gpu_temperature_c: null, gpu_power_w: null, gpu_fan_percent: null, uptime_seconds: 0 },
+    gpu_temperature_c: null, gpu_power_w: null, gpu_fan_percent: null,
+    gpu_power_limit_w: null, gpu_pcie_gen: null, gpu_pcie_width: null, gpu_pstate: null,
+    gpu_fan_state: null, gpu_throttle_reasons: [], gpu_throttle_seconds: {},
+    gpu_telemetry_source: null, gpu_kind: null, gpu_low_power: false,
+    uptime_seconds: 0 },
   history: [], recent_signals: [],
 };

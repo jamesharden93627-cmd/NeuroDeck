@@ -11,6 +11,7 @@ import { AntigravityAnalytics } from "./AntigravityAnalytics";
 import { ClaudeCodeAnalytics } from "./ClaudeCodeAnalytics";
 import { CodexAnalytics } from "./CodexAnalytics";
 import { HardwareLiveGrid } from "./HardwareLiveGrid";
+import { HistoryEventsPanel } from "./HistoryEventsPanel";
 import { LlamaSlotsPanel } from "./LlamaSlotsPanel";
 import { OllamaCockpit } from "./OllamaCockpit";
 import { OllamaModelsPanel } from "./OllamaModelsPanel";
@@ -479,11 +480,14 @@ export function CodexDetail({ snapshot, tokenActivity, range, activityLoading, o
 }
 
 /** 功能：集中展示 GPU/VRAM/CPU/RAM 实时 2×2 同步波形及传感器摘要，去除重复卡片。 */
-export function HardwareDetail({ snapshot, history, onNavigate }: DetailProps) {
+export function HardwareDetail({ snapshot, history, range, onNavigate }: DetailProps) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const hardware = snapshot.hardware;
-  const isInferenceActive = snapshot.ollama.tokens_per_second > 0 || (snapshot.antigravity.online && snapshot.antigravity.status === "active");
+  const isInferenceActive =
+    snapshot.ollama.tokens_per_second > 0 ||
+    (snapshot.llama?.tokens_per_second ?? 0) > 0 ||
+    (snapshot.antigravity.online && snapshot.antigravity.status === "active");
   const cpuCores =
     hardware.cpu_cores_physical && hardware.cpu_cores_logical
       ? isZh
@@ -518,7 +522,8 @@ export function HardwareDetail({ snapshot, history, onNavigate }: DetailProps) {
           </small>
         </div>
       </DetailHero>
-      <HardwareLiveGrid hardware={hardware} history={history} />
+      <HardwareLiveGrid hardware={hardware} history={history} range={range} />
+      <HistoryEventsPanel range={range} />
       <SignalsTable signals={snapshot.recent_signals.filter((signal) => ["GPU", "HARDWARE", "SYSTEM"].includes(signal.source))} />
     </>
   );

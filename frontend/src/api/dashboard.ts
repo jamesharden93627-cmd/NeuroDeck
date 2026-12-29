@@ -1,6 +1,8 @@
 import type {
   CostAnalyticsResponse,
+  HistoryEventsResponse,
   LlamaSlotsResponse,
+  McpSettingsResponse,
   OllamaModelsResponse,
   OllamaProxyStatus,
   OllamaProxyTestResult,
@@ -249,6 +251,35 @@ export async function savePricingSettings(
   });
   if (!response.ok) throw new Error(`Save pricing failed: ${response.status}`);
   return response.json() as Promise<{ ok: boolean; config: PricingConfig }>;
+}
+
+/** 功能：查询持续高负载/高温历史区间事件与未采集空档（gap）。 */
+export async function fetchHistoryEvents(
+  range: TimeRange,
+  limit = 50,
+  signal?: AbortSignal,
+): Promise<HistoryEventsResponse> {
+  return fetchJson(
+    `/api/history/events?range=${encodeURIComponent(range)}&limit=${encodeURIComponent(String(limit))}`,
+    signal,
+  );
+}
+
+/** 功能：获取本机只读 MCP AI 访问开关、审计状态与客户端配置。 */
+export async function fetchMcpSettings(signal?: AbortSignal): Promise<McpSettingsResponse> {
+  return fetchJson("/api/settings/mcp", signal);
+}
+
+/** 功能：开启或关闭本机只读 MCP AI 访问。 */
+export async function updateMcpSettings(enabled: boolean): Promise<McpSettingsResponse> {
+  const response = await fetch("/api/settings/mcp", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+    signal: AbortSignal.timeout(6_000),
+  });
+  if (!response.ok) throw new Error(`Save MCP settings failed: ${response.status}`);
+  return response.json() as Promise<McpSettingsResponse>;
 }
 
 export function realtimeUrl(): string {

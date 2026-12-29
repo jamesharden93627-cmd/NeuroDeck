@@ -22,6 +22,8 @@ interface VitalsHeaderProps {
   onNavigate: (view: DashboardView) => void;
   onRangeChange: (range: TimeRange) => void;
   onEnterHud?: () => void;
+  onOpenMcp?: () => void;
+  onOpenShortcuts?: () => void;
 }
 
 function RealtimeClock({ locale }: { locale: string }) {
@@ -48,6 +50,8 @@ export function VitalsHeader({
   onNavigate,
   onRangeChange,
   onEnterHud,
+  onOpenMcp,
+  onOpenShortcuts,
 }: VitalsHeaderProps) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
@@ -199,6 +203,34 @@ export function VitalsHeader({
               <path d="M8 20h8M12 16v4" strokeLinecap="round" />
             </svg>
             <span>{isZh ? "HUD 副屏" : "HUD"}</span>
+          </button>
+        ) : null}
+
+        {onOpenMcp ? (
+          <button
+            type="button"
+            className="theme-toggle-btn mcp-header-btn"
+            onClick={onOpenMcp}
+            title={isZh ? "AI 访问 (只读 MCP) 设置与配置" : "AI Access (Read-only MCP) Settings"}
+            aria-label={isZh ? "AI 访问 MCP 设置" : "AI Access MCP Settings"}
+          >
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4" />
+              <circle cx="12" cy="12" r="3" />
+            </svg>
+            <span>MCP</span>
+          </button>
+        ) : null}
+
+        {onOpenShortcuts ? (
+          <button
+            type="button"
+            className="theme-toggle-btn shortcut-header-btn"
+            onClick={onOpenShortcuts}
+            title={isZh ? "键盘快捷键 (?)" : "Keyboard shortcuts (?)"}
+            aria-label={isZh ? "键盘快捷键" : "Keyboard shortcuts"}
+          >
+            <span>?</span>
           </button>
         ) : null}
 

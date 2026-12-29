@@ -2,11 +2,14 @@ import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useCodexAnalytics } from "../../hooks/useCodexAnalytics";
-import type { CodexModelUsage, CodexWorkspaceUsage } from "../../types/codexAnalytics";
+import { useHoverFreeze } from "../../hooks/useHoverFreeze";
+import type { CodexModelUsage, CodexSessionUsage, CodexWorkspaceUsage } from "../../types/codexAnalytics";
 import type { TimeRange } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
 import { formatAccountingBoundary } from "../../utils/usagePresentation";
 import { CodexInsights } from "./CodexInsights";
+
+const getSessionKey = (s: CodexSessionUsage) => s.session_id;
 
 interface CodexAnalyticsProps {
   range: TimeRange;
@@ -39,7 +42,9 @@ function RankedUsage({ label, usage, rank, meta }: RankedUsageProps) {
 export function CodexAnalytics({ range }: CodexAnalyticsProps) {
   const { t, i18n } = useTranslation();
   const { data, loading, error } = useCodexAnalytics(range);
-  const locale = i18n.resolvedLanguage?.startsWith("zh") ? "zh-CN" : "en-US";
+  const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
+  const sessionFreeze = useHoverFreeze(data?.sessions ?? [], getSessionKey);
+  const locale = isZh ? "zh-CN" : "en-US";
   const dateTimeFormatter = useMemo(() => new Intl.DateTimeFormat(locale, {
     month: "2-digit",
     day: "2-digit",
@@ -168,10 +173,19 @@ export function CodexAnalytics({ range }: CodexAnalyticsProps) {
             <article className="ledger-dimension ledger-sessions">
               <header>
                 <div><span className="eyeline">SESSION / 03</span><h3>{t("codexAnalytics.sessionRanking")}</h3></div>
-                <small>{t("codexAnalytics.topSessions")}</small>
+                <div className="live-table-meta">
+                  {sessionFreeze.pendingCount > 0 ? (
+                    <button type="button" className="freeze-pending-pill" onClick={sessionFreeze.flush}>
+                      {isZh ? `+${sessionFreeze.pendingCount} 新会话` : `+${sessionFreeze.pendingCount} new`}
+                    </button>
+                  ) : sessionFreeze.frozen ? (
+                    <span className="freeze-status-pill">{isZh ? "已冻结" : "Frozen"}</span>
+                  ) : null}
+                  <small>{t("codexAnalytics.topSessions")}</small>
+                </div>
               </header>
-              {data.sessions.length ? (
-                <div className="ledger-session-scroll">
+              {sessionFreeze.rows.length ? (
+                <div className="ledger-session-scroll" {...sessionFreeze.containerProps}>
                   <table>
                     <thead><tr>
                       <th>{t("codexAnalytics.session")}</th>
@@ -180,7 +194,7 @@ export function CodexAnalytics({ range }: CodexAnalyticsProps) {
                       <th>{t("codexAnalytics.tokens")}</th>
                     </tr></thead>
                     <tbody>
-                      {data.sessions.map((session) => (
+                      {sessionFreeze.rows.map((session) => (
                         <tr key={session.session_id}>
                           <td><strong>{session.session}</strong><small>{session.completions} {t("codexAnalytics.events")}</small></td>
                           <td title={session.workspace || t("codexAnalytics.unassigned")}>{session.workspace || t("codexAnalytics.unassigned")}</td>

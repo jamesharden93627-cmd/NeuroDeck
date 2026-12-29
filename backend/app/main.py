@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import socket
 import time
@@ -13,7 +14,7 @@ from typing import Literal
 
 import httpx
 import psutil
-from fastapi import FastAPI, Query, Request, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import Response
@@ -31,6 +32,7 @@ from app.db.antigravity_analytics import query_antigravity_analytics
 from app.db.claude_code_analytics import query_claude_code_analytics, query_opencode_analytics
 from app.db.codex_analytics import query_codex_analytics
 from app.db.history import HistoryRange, HistoryRepository
+from app.db.history_events import query_history_events
 from app.db.operations import operations_csv, query_operations
 from app.schemas.dashboard import (
     OverviewSnapshot,
@@ -40,6 +42,7 @@ from app.schemas.dashboard import (
     TrendPoint,
 )
 from app.services.dashboard import DashboardService
+from app.services.mcp_access import McpAccessController, McpToolError, execute_mcp_tool
 from app.services.ollama_live import OllamaLiveTracker
 from app.services.ollama_proxy import OllamaProxy
 from app.services.ollama_proxy_listener import OllamaProxyListener
@@ -56,6 +59,7 @@ from app.services.pricing import (
 history_repository = HistoryRepository(
     settings.database_path, settings.history_retention_days
 )
+mcp_controller = McpAccessController(settings.database_path)
 ollama_live_tracker = OllamaLiveTracker()
 ollama_collector = OllamaCollector(
     settings.ollama_base_url,
@@ -68,6 +72,17 @@ llama_collector = LlamaCollector(
     history_repository,
     llama_live_tracker,
 )
+
+
+def _is_local_inference_active() -> bool:
+    """检查本地 Ollama 或 llama.cpp 是否有在途流式推理请求。"""
+
+    return (
+        ollama_live_tracker.snapshot().inflight_requests > 0
+        or llama_live_tracker.snapshot().inflight_requests > 0
+    )
+
+
 dashboard_service = DashboardService(
     ollama=ollama_collector,
     llama=llama_collector,
@@ -76,7 +91,7 @@ dashboard_service = DashboardService(
         settings.codex_tail_bytes,
         history_repository=history_repository,
     ),
-    hardware=HardwareCollector(),
+    hardware=HardwareCollector(is_gpu_workload_active=_is_local_inference_active),
     antigravity=AntigravityCollector(
         settings.antigravity_home,
         settings.antigravity_tail_bytes,
@@ -119,6 +134,8 @@ llama_proxy_listener = OllamaProxyListener(
     settings.llama_proxy_port,
 )
 connected_clients: set[WebSocket] = set()
+client_visibility: dict[WebSocket, bool] = {}
+_sampling_wake: asyncio.Event | None = None
 logger = logging.getLogger("neurodeck")
 
 # 安全：浏览器实时连接只接受正式页面和本地 Vite 开发页的精确来源。
@@ -128,6 +145,17 @@ LOCAL_UI_ORIGINS = {
     f"http://127.0.0.1:{settings.port}",
     f"http://localhost:{settings.port}",
 }
+
+
+def _is_loopback_host(client_host: str | None) -> bool:
+    if not client_host:
+        return False
+    if client_host.lower() in {"localhost", "testclient"}:
+        return True
+    try:
+        return ip_address(client_host).is_loopback
+    except ValueError:
+        return False
 
 
 def _websocket_origin_allowed(origin: str | None, client_host: str | None) -> bool:
@@ -145,6 +173,28 @@ def _websocket_origin_allowed(origin: str | None, client_host: str | None) -> bo
         return False
 
 
+def _visible_client_count() -> int:
+    """返回当前处于前台可见状态的浏览器实时连接数。"""
+
+    return sum(1 for client in connected_clients if client_visibility.get(client, True))
+
+
+def current_sampling_mode() -> tuple[str, float]:
+    """根据前台连接状态与本地推理活跃度动态选择采样间隔（类似 Argus 后台降频）。"""
+
+    if _visible_client_count() > 0 or _is_local_inference_active():
+        return "active", settings.collection_interval_seconds
+    return "idle", max(settings.collection_interval_seconds, settings.idle_collection_interval_seconds)
+
+
+def _notify_sampling_wake() -> None:
+    """前台页面接入或从后台恢复可见时，立即唤醒采集循环避免等待慢速周期。"""
+
+    if _sampling_wake is not None:
+        with suppress(RuntimeError):
+            _sampling_wake.set()
+
+
 async def _broadcast(snapshot: OverviewSnapshot) -> None:
     """向浏览器推送轻量增量帧，失败连接会被安全移除。"""
 
@@ -157,10 +207,11 @@ async def _broadcast(snapshot: OverviewSnapshot) -> None:
             stale.append(client)
     for client in stale:
         connected_clients.discard(client)
+        client_visibility.pop(client, None)
 
 
 async def _collection_loop() -> None:
-    """持续采集；单次失败不会终止后台任务。"""
+    """持续采集；无可见页面且无在途推理时自动降频，单次失败不会终止后台任务。"""
 
     while True:
         try:
@@ -168,14 +219,22 @@ async def _collection_loop() -> None:
             await _broadcast(snapshot)
         except Exception:  # noqa: BLE001 - 后台监控必须保持存活，但必须留下可诊断日志。
             logger.exception("后台采集或 WebSocket 广播失败")
-        await asyncio.sleep(settings.collection_interval_seconds)
+        _, interval = current_sampling_mode()
+        if _sampling_wake is not None:
+            _sampling_wake.clear()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(_sampling_wake.wait(), timeout=interval)
+        else:
+            await asyncio.sleep(interval)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """启动采集循环和 11435 Ollama 兼容代理，并统一释放资源。"""
 
+    global _sampling_wake
     task: asyncio.Task[None] | None = None
+    _sampling_wake = asyncio.Event()
     try:
         await dashboard_service.initialize()
         await dashboard_service.collect()
@@ -188,6 +247,7 @@ async def lifespan(_: FastAPI):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task
+        _sampling_wake = None
         await asyncio.gather(ollama_proxy_listener.close(), llama_proxy_listener.close())
         await asyncio.gather(dashboard_service.close(), ollama_proxy.close(), llama_proxy.close())
 
@@ -204,16 +264,24 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=sorted(LOCAL_UI_ORIGINS),
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "HEAD", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"],
     allow_headers=["*"],
 )
 
 
 @app.get("/api/health")
 async def health() -> dict[str, object]:
-    """返回轻量健康检查。"""
+    """返回轻量健康检查及当前自适应采样模式。"""
 
-    return await dashboard_service.health()
+    base = await dashboard_service.health()
+    mode, interval = current_sampling_mode()
+    return {
+        **base,
+        "sampling_mode": mode,
+        "sampling_interval_seconds": interval,
+        "connected_clients": len(connected_clients),
+        "visible_clients": _visible_client_count(),
+    }
 
 
 @app.get("/api/codex/accounting")
@@ -272,6 +340,16 @@ async def analytics_history(
     """返回 SQLite 中按显示范围分桶后的匿名化趋势指标。"""
 
     return await dashboard_service.get_history(time_range)
+
+
+@app.get("/api/history/events", response_model=None)
+async def history_events(
+    time_range: HistoryRange = Query(default="24H", alias="range"),
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, object]:
+    """返回持续硬件高负载/高温区间事件与显式未采集空档（gap）。"""
+
+    return await asyncio.to_thread(query_history_events, history_repository, time_range, limit)
 
 
 @app.get("/api/analytics/token-volume", response_model=list[TokenVolumeBucket])
@@ -360,6 +438,67 @@ async def update_pricing_settings(payload: PricingConfig) -> dict[str, object]:
     cfg_path = pricing_config_path(settings.database_path)
     saved = await asyncio.to_thread(save_pricing_config, cfg_path, payload)
     return {"ok": True, "config": saved.model_dump(mode="json")}
+
+
+class McpSettingsPayload(BaseModel):
+    """只读 MCP AI 访问开关请求体。"""
+
+    enabled: bool
+
+
+class McpCallPayload(BaseModel):
+    """本机 MCP stdio 桥接器发起的只读工具调用请求体。"""
+
+    tool: str = Field(min_length=1, max_length=64)
+    arguments: dict[str, object] = Field(default_factory=dict)
+    client: str | None = Field(default=None, max_length=120)
+
+
+@app.get("/api/settings/mcp", response_model=None)
+async def get_mcp_settings() -> dict[str, object]:
+    """返回只读 MCP AI 访问的开关、审计状态、复制配置与工具清单。"""
+
+    return mcp_controller.status_payload(port=settings.port)
+
+
+@app.put("/api/settings/mcp", response_model=None)
+async def update_mcp_settings(payload: McpSettingsPayload) -> dict[str, object]:
+    """开启或关闭本机只读 MCP AI 访问并持久化到 data/mcp_settings.json。"""
+
+    await asyncio.to_thread(mcp_controller.set_enabled, payload.enabled)
+    return mcp_controller.status_payload(port=settings.port)
+
+
+@app.post("/api/mcp/call", response_model=None)
+async def call_mcp_tool(request: Request, payload: McpCallPayload) -> dict[str, object]:
+    """执行只读 MCP 工具；仅接受本机回环连接且须显式开启 AI 访问。"""
+
+    client_host = request.client.host if request.client else None
+    if not _is_loopback_host(client_host):
+        raise HTTPException(status_code=403, detail="MCP access is restricted to localhost.")
+    if not mcp_controller.enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="AI access is turned off in NeuroDeck. Enable it in NeuroDeck Settings -> AI Access (MCP).",
+        )
+
+    mode, _ = current_sampling_mode()
+    cfg_path = pricing_config_path(settings.database_path)
+    try:
+        result = await asyncio.to_thread(
+            execute_mcp_tool,
+            payload.tool,
+            payload.arguments,
+            dashboard_service=dashboard_service,
+            history_repository=history_repository,
+            pricing_cfg_path=cfg_path,
+            sampling_mode=mode,
+        )
+    except McpToolError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+
+    mcp_controller.record_access(tool=payload.tool, client=payload.client)
+    return {"ok": True, "tool": payload.tool, "result": result}
 
 
 @app.get("/api/analytics/operations", response_model=None)
@@ -650,7 +789,7 @@ async def proxy_ollama(request: Request, path: str):
 
 @app.websocket("/ws/realtime")
 async def realtime(websocket: WebSocket) -> None:
-    """推送实时快照，浏览器断开不会影响采集循环。"""
+    """推送实时快照并监听页面可见性，支持无前台连接时自动降频采样。"""
 
     client_host = websocket.client.host if websocket.client else None
     if not _websocket_origin_allowed(websocket.headers.get("origin"), client_host):
@@ -658,15 +797,30 @@ async def realtime(websocket: WebSocket) -> None:
         return
     await websocket.accept()
     connected_clients.add(websocket)
+    client_visibility[websocket] = True
+    _notify_sampling_wake()
     if dashboard_service.latest:
         await websocket.send_text(
             RealtimeUpdate.from_snapshot(dashboard_service.latest).model_dump_json()
         )
     try:
         while True:
-            await websocket.receive_text()
+            raw = await websocket.receive_text()
+            try:
+                msg = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            if isinstance(msg, dict) and msg.get("type") == "visibility":
+                was_visible = client_visibility.get(websocket, True)
+                is_visible = not bool(msg.get("hidden", False))
+                client_visibility[websocket] = is_visible
+                if not was_visible and is_visible:
+                    _notify_sampling_wake()
     except WebSocketDisconnect:
+        pass
+    finally:
         connected_clients.discard(websocket)
+        client_visibility.pop(websocket, None)
 
 
 # 交付：存在 React production build 时由 FastAPI 同端口托管，开发时仍可使用 Vite。

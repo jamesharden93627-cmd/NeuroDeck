@@ -1,8 +1,17 @@
-import { useId, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
+import type { TimeRange } from "../../types/dashboard";
 import { formatCompact } from "../../utils/format";
+import {
+  buildGapAwarePaths,
+  findNearestTimePoint,
+  inferMaxGapMs,
+  maxGapMsForRange,
+} from "../../utils/historyGaps";
 
 interface VitalsSparklineProps {
   values: number[];
+  timestamps?: string[];
+  range?: TimeRange;
   tintColor: string;
   height?: number;
   showArea?: boolean;
@@ -12,6 +21,8 @@ interface VitalsSparklineProps {
 
 export function VitalsSparkline({
   values,
+  timestamps,
+  range,
   tintColor,
   height = 38,
   showArea = true,
@@ -23,46 +34,80 @@ export function VitalsSparkline({
   const [hoverIndex, setHoverIndex] = useState<number | null>(null);
 
   const hasData = values && values.length > 0;
-  const safeValues = hasData ? values : [0, 0];
+  const safeValues = useMemo(() => (hasData ? values : [0, 0]), [hasData, values]);
   const min = Math.min(...safeValues);
   const max = Math.max(...safeValues);
-  const span = max - min || (max > 0 ? max : 1);
 
   const paddingTop = 4;
   const paddingBottom = 4;
-  const drawHeight = Math.max(10, height - paddingTop - paddingBottom);
 
-  const points = safeValues.map((val, idx) => {
-    const x = safeValues.length > 1 ? (idx / (safeValues.length - 1)) * 100 : 50;
-    const normalized = (val - min) / span;
-    const y = paddingTop + (1 - normalized) * drawHeight;
-    return { x, y };
-  });
+  const useTimed = Boolean(timestamps && timestamps.length === values.length && values.length >= 2);
 
-  const lineD = points.length > 0
-    ? `M ${points.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L ")}`
-    : "";
+  const geometry = useMemo(() => {
+    if (useTimed && timestamps) {
+      const parsedMs = timestamps.map((t) => Date.parse(t));
+      if (parsedMs.every((t) => Number.isFinite(t))) {
+        const maxGapMs = range ? maxGapMsForRange(range) : inferMaxGapMs(parsedMs);
+        const series = values.map((val, idx) => ({
+          timeMs: parsedMs[idx],
+          value: val,
+          sourceIndex: idx,
+        }));
+        return buildGapAwarePaths(series, {
+          width: 100,
+          height,
+          padX: 0,
+          padY: paddingTop,
+          minVal: min,
+          maxVal: max === min ? min + (max > 0 ? max : 1) : max,
+          maxGapMs,
+        });
+      }
+    }
 
-  const areaD = points.length > 0
-    ? `${lineD} L 100,${height} L 0,${height} Z`
-    : "";
+    // 兼容未传入 timestamps 的调用：按等距横坐标绘制
+    const span = max - min || (max > 0 ? max : 1);
+    const drawHeight = Math.max(10, height - paddingTop - paddingBottom);
+    const pts = safeValues.map((val, idx) => {
+      const x = safeValues.length > 1 ? (idx / (safeValues.length - 1)) * 100 : 50;
+      const normalized = (val - min) / span;
+      const y = paddingTop + (1 - normalized) * drawHeight;
+      return { x, y, value: val, timeMs: idx, sourceIndex: idx };
+    });
+    const lineD = pts.length > 0
+      ? `M ${pts.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" L ")}`
+      : "";
+    const areaD = pts.length >= 2
+      ? `${lineD} L 100,${height} L 0,${height} Z`
+      : "";
+    return {
+      segments: pts.length > 0 ? [{ points: pts, lineD, areaD }] : [],
+      flatPoints: pts,
+      gaps: [],
+      startMs: 0,
+      endMs: Math.max(1, pts.length - 1),
+    };
+  }, [useTimed, timestamps, values, safeValues, range, height, min, max]);
 
-  const lastPoint = points[points.length - 1];
+  const lastPoint = geometry.flatPoints[geometry.flatPoints.length - 1];
 
   const handleMouseMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (!svgRef.current || safeValues.length <= 1) return;
+    if (!svgRef.current || geometry.flatPoints.length <= 1) return;
     const rect = svgRef.current.getBoundingClientRect();
     if (rect.width <= 0) return;
-    const relativeX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    const idx = Math.round(relativeX * (safeValues.length - 1));
-    setHoverIndex(idx);
+    const targetX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * 100;
+    const nearest = findNearestTimePoint(geometry.flatPoints, targetX);
+    if (nearest) setHoverIndex(nearest.sourceIndex);
   };
 
   const handleMouseLeave = () => {
     setHoverIndex(null);
   };
 
-  const activePoint = hoverIndex !== null && points[hoverIndex] ? points[hoverIndex] : null;
+  const activePoint =
+    hoverIndex !== null
+      ? geometry.flatPoints.find((p) => p.sourceIndex === hoverIndex) ?? null
+      : null;
   const activeValue = hoverIndex !== null && safeValues[hoverIndex] !== undefined ? safeValues[hoverIndex] : null;
 
   const displayFormatter = (val: number) => {
@@ -104,21 +149,24 @@ export function VitalsSparkline({
           </linearGradient>
         </defs>
 
-        {showArea && areaD && (
-          <path d={areaD} fill={`url(#spark-grad-${gradientId})`} />
-        )}
-
-        {lineD && (
-          <path
-            d={lineD}
-            fill="none"
-            stroke={tintColor}
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
-        )}
+        {geometry.segments.map((seg, idx) => (
+          <g key={`sp-${idx}`}>
+            {showArea && seg.areaD && (
+              <path d={seg.areaD} fill={`url(#spark-grad-${gradientId})`} />
+            )}
+            {seg.lineD && (
+              <path
+                d={seg.lineD}
+                fill="none"
+                stroke={tintColor}
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+            )}
+          </g>
+        ))}
 
         {/* 鼠标悬停标尺虚线 */}
         {activePoint && (
