@@ -77,6 +77,127 @@ def _read_windows_performance_info() -> dict[str, float | int] | None:
         return None
 
 
+_PCIE_CACHE_SECONDS = 15.0
+_CM_GETIDLIST_FILTER_CLASS = 0x00000200
+_CM_GETIDLIST_FILTER_PRESENT = 0x00000100
+_DEVPROP_TYPE_UINT32 = 7
+_DISPLAY_CLASS_GUID = "{4d36e968-e325-11ce-bfc1-08002be10318}"
+
+
+class _WinGuid(ctypes.Structure):
+    _fields_ = [
+        ("Data1", ctypes.c_uint32),
+        ("Data2", ctypes.c_uint16),
+        ("Data3", ctypes.c_uint16),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+class _DevPropKey(ctypes.Structure):
+    _fields_ = [
+        ("fmtid", _WinGuid),
+        ("pid", ctypes.c_uint32),
+    ]
+
+
+def _make_pci_devpropkey(pid: int) -> _DevPropKey:
+    """构造 Windows pciprop.h DEVPKEY_PciDevice_* 键（GUID {3AB22E31-8264-4B4E-9AF5-A8D2D8E33E62}）。"""
+
+    guid = _WinGuid(
+        0x3AB22E31,
+        0x8264,
+        0x4B4E,
+        (ctypes.c_ubyte * 8)(0x9A, 0xF5, 0xA8, 0xD2, 0xD8, 0xE3, 0x3E, 0x62),
+    )
+    return _DevPropKey(guid, pid)
+
+
+def _read_windows_gpu_pcie_link(preferred_pnp: str | None = None) -> tuple[int | None, int | None]:
+    """通过标准无特权 cfgmgr32.dll 读取显卡当前协商 PCIe 代数与通道宽度（支持 AMD/NVIDIA/Intel）。"""
+
+    if sys.platform != "win32":
+        return None, None
+    try:
+        cfgmgr = ctypes.WinDLL("cfgmgr32.dll")
+        cfgmgr.CM_Locate_DevNodeW.argtypes = [ctypes.POINTER(ctypes.c_uint32), ctypes.c_wchar_p, ctypes.c_uint32]
+        cfgmgr.CM_Locate_DevNodeW.restype = ctypes.c_uint32
+        cfgmgr.CM_Get_DevNode_PropertyW.argtypes = [
+            ctypes.c_uint32,
+            ctypes.POINTER(_DevPropKey),
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_void_p,
+            ctypes.POINTER(ctypes.c_uint32),
+            ctypes.c_uint32,
+        ]
+        cfgmgr.CM_Get_DevNode_PropertyW.restype = ctypes.c_uint32
+
+        key_curr_speed = _make_pci_devpropkey(9)   # DEVPKEY_PciDevice_CurrentLinkSpeed
+        key_curr_width = _make_pci_devpropkey(10)  # DEVPKEY_PciDevice_CurrentLinkWidth
+        key_max_speed = _make_pci_devpropkey(11)   # DEVPKEY_PciDevice_MaxLinkSpeed
+        key_max_width = _make_pci_devpropkey(12)   # DEVPKEY_PciDevice_MaxLinkWidth
+
+        def read_u32(devinst: int, key: _DevPropKey) -> int | None:
+            prop_type = ctypes.c_uint32(0)
+            val = ctypes.c_uint32(0)
+            buf_len = ctypes.c_uint32(ctypes.sizeof(val))
+            rc = cfgmgr.CM_Get_DevNode_PropertyW(
+                devinst,
+                ctypes.byref(key),
+                ctypes.byref(prop_type),
+                ctypes.byref(val),
+                ctypes.byref(buf_len),
+                0,
+            )
+            if rc == 0 and prop_type.value == _DEVPROP_TYPE_UINT32 and val.value > 0:
+                return int(val.value)
+            return None
+
+        def query_instance(pnp_id: str) -> tuple[int | None, int | None]:
+            cleaned = pnp_id.split("\x00", 1)[0].strip()
+            if not cleaned:
+                return None, None
+            devinst = ctypes.c_uint32(0)
+            if cfgmgr.CM_Locate_DevNodeW(ctypes.byref(devinst), cleaned, 0) != 0:
+                return None, None
+            gen = read_u32(devinst.value, key_curr_speed) or read_u32(devinst.value, key_max_speed)
+            width = read_u32(devinst.value, key_curr_width) or read_u32(devinst.value, key_max_width)
+            if gen is not None and not (1 <= gen <= 7):
+                gen = None
+            if width is not None and not (1 <= width <= 32):
+                width = None
+            return gen, width
+
+        if preferred_pnp:
+            gen, width = query_instance(preferred_pnp)
+            if gen is not None and width is not None:
+                return gen, width
+
+        # 回退枚举所有已挂载 Display 类设备，优先通道更宽的 PCI 独显
+        cfgmgr.CM_Get_Device_ID_List_SizeW.argtypes = [ctypes.POINTER(ctypes.c_uint32), ctypes.c_wchar_p, ctypes.c_uint32]
+        cfgmgr.CM_Get_Device_ID_List_SizeW.restype = ctypes.c_uint32
+        cfgmgr.CM_Get_Device_ID_ListW.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32]
+        cfgmgr.CM_Get_Device_ID_ListW.restype = ctypes.c_uint32
+
+        flags = _CM_GETIDLIST_FILTER_CLASS | _CM_GETIDLIST_FILTER_PRESENT
+        list_len = ctypes.c_uint32(0)
+        if cfgmgr.CM_Get_Device_ID_List_SizeW(ctypes.byref(list_len), _DISPLAY_CLASS_GUID, flags) != 0 or list_len.value <= 1:
+            return None, None
+        buf = ctypes.create_unicode_buffer(list_len.value)
+        if cfgmgr.CM_Get_Device_ID_ListW(_DISPLAY_CLASS_GUID, buf, list_len.value, flags) != 0:
+            return None, None
+
+        raw_ids = [item for item in buf[: list_len.value].split("\x00") if item.upper().startswith("PCI\\")]
+        best: tuple[int, int] | None = None
+        for dev_id in raw_ids:
+            gen, width = query_instance(dev_id)
+            if gen is not None and width is not None:
+                if best is None or (width, gen) > (best[1], best[0]):
+                    best = (gen, width)
+        return best if best is not None else (None, None)
+    except (OSError, AttributeError, ValueError):
+        return None, None
+
+
 def _safe_float(value: str) -> float | None:
     """将 nvidia-smi 的 N/A 安全转换为空值。"""
 
@@ -162,6 +283,8 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
         self._net_iface_cached_at = 0.0
         self._cached_proc_counts: tuple[int, int, int | None] = (0, 0, None)
         self._proc_counts_cached_at = 0.0
+        self._cached_pcie_link: tuple[int | None, int | None] = (None, None)
+        self._pcie_link_cached_at = 0.0
 
         self._is_gpu_workload_active = is_gpu_workload_active
         self._is_gpu_powered_on = is_gpu_powered_on
@@ -517,6 +640,16 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
                 merged["gpu_telemetry_source"] = "adl"
                 merged["gpu_low_power"] = False
                 gpu = merged
+            if gpu is not None and (gpu.get("gpu_pcie_gen") is None or gpu.get("gpu_pcie_width") is None):
+                if (now - self._pcie_link_cached_at) >= _PCIE_CACHE_SECONDS or self._pcie_link_cached_at == 0.0:
+                    pnp_hint = adl.pnp_string if adl is not None else None
+                    self._cached_pcie_link = _read_windows_gpu_pcie_link(pnp_hint)
+                    self._pcie_link_cached_at = now
+                pcie_gen, pcie_width = self._cached_pcie_link
+                if pcie_gen is not None and gpu.get("gpu_pcie_gen") is None:
+                    gpu["gpu_pcie_gen"] = pcie_gen
+                if pcie_width is not None and gpu.get("gpu_pcie_width") is None:
+                    gpu["gpu_pcie_width"] = pcie_width
         self._record_gpu_activity(gpu, now)
         return base.model_copy(update=gpu) if gpu else base
 
