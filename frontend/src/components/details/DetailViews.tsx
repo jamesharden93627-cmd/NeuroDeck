@@ -1,6 +1,6 @@
 import { useState } from "react";
-import type { AccountingSummary, DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
-import { formatCompact, formatPercent } from "../../utils/format";
+import type { AccountingSummary, DashboardView, HardwareLiveSample, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
+import { formatCompact, formatDuration, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
 import { useTranslation } from "react-i18next";
 import { useOllamaRequests } from "../../hooks/useOllamaRequests";
@@ -10,16 +10,18 @@ import { TokenChart } from "../overview/TokenChart";
 import { AntigravityAnalytics } from "./AntigravityAnalytics";
 import { ClaudeCodeAnalytics } from "./ClaudeCodeAnalytics";
 import { CodexAnalytics } from "./CodexAnalytics";
-import { HardwareLiveGrid } from "./HardwareLiveGrid";
+import { HardwarePerformanceWorkbench, type HardwareDeviceKey } from "./HardwarePerformanceWorkbench";
 import { HistoryEventsPanel } from "./HistoryEventsPanel";
 import { LlamaSlotsPanel } from "./LlamaSlotsPanel";
 import { OllamaCockpit } from "./OllamaCockpit";
 import { OllamaModelsPanel } from "./OllamaModelsPanel";
 import { OllamaRequestsTable } from "./OllamaRequestsTable";
+import { ProcessInspectorView } from "./ProcessInspectorView";
 
 interface DetailProps {
   snapshot: OverviewSnapshot;
   history: TrendPoint[];
+  hardwareLive?: HardwareLiveSample[];
   tokenActivity: TokenActivityPoint[];
   range: TimeRange;
   historyLoading: boolean;
@@ -479,53 +481,130 @@ export function CodexDetail({ snapshot, tokenActivity, range, activityLoading, o
   );
 }
 
-/** 功能：集中展示 GPU/VRAM/CPU/RAM 实时 2×2 同步波形及传感器摘要，去除重复卡片。 */
-export function HardwareDetail({ snapshot, history, range, onNavigate }: DetailProps) {
+/** 功能：Argus 风格硬件工作台，集成「性能监控」「纯只读进程检查」「历史事件」三标签一体化体验。 */
+export function HardwareDetail({ snapshot, history, hardwareLive, range, onNavigate }: DetailProps) {
   const { t, i18n } = useTranslation();
   const isZh = i18n.resolvedLanguage?.startsWith("zh") ?? false;
   const hardware = snapshot.hardware;
+  const [hwTab, setHwTab] = useState<"performance" | "processes" | "history">("performance");
+  const [activeDevice, setActiveDevice] = useState<HardwareDeviceKey>(
+    hardware.gpu_available ? "gpu" : "cpu",
+  );
+
   const isInferenceActive =
     snapshot.ollama.tokens_per_second > 0 ||
     (snapshot.llama?.tokens_per_second ?? 0) > 0 ||
     (snapshot.antigravity.online && snapshot.antigravity.status === "active");
-  const cpuCores =
-    hardware.cpu_cores_physical && hardware.cpu_cores_logical
-      ? isZh
-        ? `${hardware.cpu_cores_physical} 核 ${hardware.cpu_cores_logical} 线程`
-        : `${hardware.cpu_cores_physical}C / ${hardware.cpu_cores_logical}T`
-      : "";
+
+  const hardwareSignals = snapshot.recent_signals.filter((signal) =>
+    ["GPU", "HARDWARE", "SYSTEM"].includes(signal.source),
+  );
+
+  const handleJumpToDevice = (device: HardwareDeviceKey) => {
+    setActiveDevice(device);
+    setHwTab("performance");
+  };
 
   return (
-    <>
-      <DetailHero
-        eyebrow={t("hardware.provider")}
-        title={hardware.gpu_name}
-        detail={t("hardware.description")}
-        online={hardware.gpu_available}
-        status={hardware.gpu_available ? "online" : "offline"}
-        onNavigate={onNavigate}
-        badge={isInferenceActive ? <span className="badge-inference-active">INFERENCE ACTIVE</span> : null}
-      >
-        <div className="proxy-card">
-          <span className="eyeline">{isZh ? "主机处理器 · CPU" : "HOST PROCESSOR · CPU"}</span>
-          <strong title={hardware.cpu_name || undefined}>
-            {hardware.cpu_name || `${hardware.cpu_usage.toFixed(1)}% CPU`}
-          </strong>
-          <small>
-            {[
-              cpuCores,
-              hardware.cpu_frequency_mhz > 0 ? `${hardware.cpu_frequency_mhz.toFixed(0)} MHz` : "",
-              `${hardware.ram_total_gb.toFixed(0)} GB RAM`,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </small>
+    <div className="hw-page-shell">
+      <header className="hw-topbar panel">
+        <div className="hw-topbar-left">
+          {onNavigate ? (
+            <nav className="vitals-breadcrumb hw-compact-crumb" aria-label="Breadcrumb">
+              <button type="button" className="breadcrumb-btn" onClick={() => onNavigate("overview")}>
+                {t("operations.breadcrumbOverview", { defaultValue: "总览看板" })}
+              </button>
+              <span className="breadcrumb-sep">›</span>
+              <span className="breadcrumb-curr">{isZh ? "硬件工作台" : "Hardware"}</span>
+            </nav>
+          ) : null}
+
+          <div className="hw-nav-tabs" role="tablist" aria-label={isZh ? "硬件视图切换" : "Hardware section tabs"}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={hwTab === "performance"}
+              className={hwTab === "performance" ? "is-active" : ""}
+              onClick={() => setHwTab("performance")}
+            >
+              {isZh ? "性能监控" : "Performance"}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={hwTab === "processes"}
+              className={hwTab === "processes" ? "is-active" : ""}
+              onClick={() => setHwTab("processes")}
+            >
+              {isZh ? "进程检查" : "Processes"}
+              {hardware.process_count ? (
+                <span className="hw-tab-count">{hardware.process_count}</span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={hwTab === "history"}
+              className={hwTab === "history" ? "is-active" : ""}
+              onClick={() => setHwTab("history")}
+            >
+              {isZh ? "历史事件" : "History"}
+              {hardwareSignals.length > 0 ? (
+                <span className="hw-tab-count">{hardwareSignals.length}</span>
+              ) : null}
+            </button>
+          </div>
         </div>
-      </DetailHero>
-      <HardwareLiveGrid hardware={hardware} history={history} range={range} />
-      <HistoryEventsPanel range={range} />
-      <SignalsTable signals={snapshot.recent_signals.filter((signal) => ["GPU", "HARDWARE", "SYSTEM"].includes(signal.source))} />
-    </>
+
+        <div className="hw-topbar-right">
+          {isInferenceActive ? (
+            <span className="badge-inference-active">INFERENCE ACTIVE</span>
+          ) : null}
+          <span className="hw-topbar-uptime" title={isZh ? "系统已运行时长" : "System uptime"}>
+            {isZh ? "已运行" : "Up"} {formatDuration(hardware.uptime_seconds, i18n.resolvedLanguage)}
+          </span>
+          <StatusDot
+            online={hardware.gpu_available}
+            label={
+              hardware.gpu_available
+                ? isZh
+                  ? "GPU 在线"
+                  : "GPU ONLINE"
+                : isZh
+                  ? "仅主机"
+                  : "HOST ONLY"
+            }
+          />
+        </div>
+      </header>
+
+      {hwTab === "performance" ? (
+        <HardwarePerformanceWorkbench
+          hardware={hardware}
+          hardwareLive={hardwareLive ?? []}
+          history={history}
+          range={range}
+          activeDevice={activeDevice}
+          onSelectDevice={setActiveDevice}
+        />
+      ) : null}
+
+      {hwTab === "processes" ? (
+        <ProcessInspectorView
+          hardware={hardware}
+          hardwareLive={hardwareLive ?? []}
+          active={hwTab === "processes"}
+          onJumpToDevice={handleJumpToDevice}
+        />
+      ) : null}
+
+      {hwTab === "history" ? (
+        <div className="hw-history-tab-stack">
+          <HistoryEventsPanel range={range} />
+          <SignalsTable signals={hardwareSignals} />
+        </div>
+      ) : null}
+    </div>
   );
 }
 

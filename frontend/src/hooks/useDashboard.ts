@@ -2,13 +2,24 @@ import { useEffect, useRef, useState } from "react";
 
 import { fetchHistory, fetchOverview, fetchTokenActivity, realtimeUrl } from "../api/dashboard";
 import { emptySnapshot } from "../data/empty";
-import type { ConnectionState, OverviewSnapshot, RealtimeUpdate, TimeRange, TokenActivityPoint, TokenVolumeBucket, TrendPoint } from "../types/dashboard";
+import type {
+  ConnectionState,
+  HardwareLiveSample,
+  HardwareSnapshot,
+  OverviewSnapshot,
+  RealtimeUpdate,
+  TimeRange,
+  TokenActivityPoint,
+  TokenVolumeBucket,
+  TrendPoint,
+} from "../types/dashboard";
 import { activityToTokenVolume } from "../utils/tokenVolume";
 
 interface DashboardStore {
   snapshot: OverviewSnapshot;
   connection: ConnectionState;
   history: TrendPoint[];
+  hardwareLive: HardwareLiveSample[];
   loadedRange: TimeRange | null;
   historyError: boolean;
   tokenActivity: TokenActivityPoint[];
@@ -29,6 +40,7 @@ const initialState: DashboardStore = {
   snapshot: emptySnapshot,
   connection: "connecting",
   history: [],
+  hardwareLive: [],
   loadedRange: null,
   historyError: false,
   tokenActivity: [],
@@ -44,6 +56,37 @@ const RANGE_BUCKET_MS: Record<TimeRange, number> = {
   "7D": 30 * 60_000,
   "30D": 2 * 60 * 60_000,
 };
+
+function appendHardwareSample(
+  buffer: HardwareLiveSample[],
+  timestamp: string,
+  hw: HardwareSnapshot,
+): HardwareLiveSample[] {
+  const timeMs = Date.parse(timestamp);
+  if (!Number.isFinite(timeMs)) return buffer;
+  const last = buffer[buffer.length - 1];
+  if (last && last.timestamp === timestamp) return buffer;
+  const ramPct = hw.ram_total_gb > 0 ? Math.min(100, Math.max(0, (hw.ram_used_gb / hw.ram_total_gb) * 100)) : 0;
+  const vramPct = hw.vram_total_gb > 0 ? Math.min(100, Math.max(0, (hw.vram_used_gb / hw.vram_total_gb) * 100)) : 0;
+  const sample: HardwareLiveSample = {
+    timestamp,
+    timeMs,
+    cpu_usage: hw.cpu_usage ?? 0,
+    cpu_kernel_usage: hw.cpu_kernel_usage ?? 0,
+    cpu_per_core_usage: hw.cpu_per_core_usage ? [...hw.cpu_per_core_usage] : [],
+    ram_percent: Number(ramPct.toFixed(1)),
+    ram_used_gb: hw.ram_used_gb ?? 0,
+    disk_read_mb_s: hw.disk_read_mb_s ?? 0,
+    disk_write_mb_s: hw.disk_write_mb_s ?? 0,
+    net_recv_mb_s: hw.net_recv_mb_s ?? 0,
+    net_send_mb_s: hw.net_send_mb_s ?? 0,
+    gpu_usage: hw.gpu_available ? (hw.gpu_usage ?? 0) : 0,
+    vram_percent: hw.gpu_available ? Number(vramPct.toFixed(1)) : 0,
+    gpu_temperature_c: hw.gpu_temperature_c ?? null,
+    gpu_power_w: hw.gpu_power_w ?? null,
+  };
+  return [...buffer, sample].slice(-60);
+}
 
 /**
  * 处理：将一秒实时点合并到当前时间桶，而不是持续追加导致长开页面无限增长。
@@ -232,6 +275,7 @@ export function useDashboard(range: TimeRange): DashboardState {
                 },
                 connection: "live",
                 history,
+                hardwareLive: appendHardwareSample(current.hardwareLive, payload.timestamp, payload.hardware),
               };
             });
             return;
@@ -251,6 +295,7 @@ export function useDashboard(range: TimeRange): DashboardState {
               snapshot.history.at(-1),
               rangeRef.current,
             ),
+            hardwareLive: appendHardwareSample(current.hardwareLive, snapshot.timestamp, snapshot.hardware),
           }));
         } catch {
           // 数据格式异常时保留最后一帧，等待下一次有效推送。
@@ -273,7 +318,13 @@ export function useDashboard(range: TimeRange): DashboardState {
         if (disposed) return;
         hasLiveData = true;
         setState((current) => current.connection === "live" && current.snapshot.timestamp > snapshot.timestamp
-          ? current : { ...current, snapshot, connection: "live" });
+          ? current
+          : {
+              ...current,
+              snapshot,
+              connection: "live",
+              hardwareLive: appendHardwareSample(current.hardwareLive, snapshot.timestamp, snapshot.hardware),
+            });
       })
       .catch(() => {
         if (!disposed && !hasLiveData) {

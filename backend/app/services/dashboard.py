@@ -227,12 +227,15 @@ class DashboardService:
             ollama_tokens_per_second=ollama.tokens_per_second,
             llama_tokens_per_second=llama.tokens_per_second,
             cpu_usage=hardware.cpu_usage,
+            cpu_kernel_usage=hardware.cpu_kernel_usage,
             gpu_usage=hardware.gpu_usage,
             gpu_temperature_c=hardware.gpu_temperature_c,
             ram_usage=self._percent(hardware.ram_used_gb, hardware.ram_total_gb),
             vram_usage=self._percent(hardware.vram_used_gb, hardware.vram_total_gb),
             disk_read_mb_s=hardware.disk_read_mb_s,
             disk_write_mb_s=hardware.disk_write_mb_s,
+            net_recv_mb_s=hardware.net_recv_mb_s,
+            net_send_mb_s=hardware.net_send_mb_s,
         )
         self._history.append(point)
 

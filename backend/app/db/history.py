@@ -81,12 +81,15 @@ class HistoryRepository:
                     ollama_tokens_per_second REAL NOT NULL,
                     llama_tokens_per_second REAL NOT NULL DEFAULT 0,
                     cpu_usage REAL NOT NULL,
+                    cpu_kernel_usage REAL NOT NULL DEFAULT 0,
                     gpu_usage REAL NOT NULL,
                     gpu_temperature_c REAL,
                     ram_usage REAL NOT NULL,
                     vram_usage REAL NOT NULL,
                     disk_read_mb_s REAL NOT NULL DEFAULT 0,
-                    disk_write_mb_s REAL NOT NULL DEFAULT 0
+                    disk_write_mb_s REAL NOT NULL DEFAULT 0,
+                    net_recv_mb_s REAL NOT NULL DEFAULT 0,
+                    net_send_mb_s REAL NOT NULL DEFAULT 0
                 );
                 CREATE INDEX IF NOT EXISTS idx_trend_points_timestamp
                     ON trend_points(timestamp);
@@ -269,7 +272,19 @@ class HistoryRepository:
             connection.execute(
                 "ALTER TABLE trend_points ADD COLUMN opencode_tokens INTEGER NOT NULL DEFAULT 0"
             )
-        connection.execute("PRAGMA user_version = 8")
+        if "cpu_kernel_usage" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN cpu_kernel_usage REAL NOT NULL DEFAULT 0"
+            )
+        if "net_recv_mb_s" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN net_recv_mb_s REAL NOT NULL DEFAULT 0"
+            )
+        if "net_send_mb_s" not in columns:
+            connection.execute(
+                "ALTER TABLE trend_points ADD COLUMN net_send_mb_s REAL NOT NULL DEFAULT 0"
+            )
+        connection.execute("PRAGMA user_version = 9")
 
     def _migrate_codex_usage(self, connection: sqlite3.Connection) -> None:
         """非破坏补充匿名工作区与活动快照字段，并在升级前保留在线备份。"""
@@ -322,9 +337,9 @@ class HistoryRepository:
                 INSERT INTO trend_points (
                     timestamp, ollama_tokens, llama_tokens, codex_tokens, antigravity_tokens,
                     claude_code_tokens, opencode_tokens, ollama_tokens_per_second, llama_tokens_per_second,
-                    cpu_usage, gpu_usage, gpu_temperature_c, ram_usage, vram_usage,
-                    disk_read_mb_s, disk_write_mb_s
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    cpu_usage, cpu_kernel_usage, gpu_usage, gpu_temperature_c, ram_usage, vram_usage,
+                    disk_read_mb_s, disk_write_mb_s, net_recv_mb_s, net_send_mb_s
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     self._serialize_time(point.timestamp),
@@ -337,12 +352,15 @@ class HistoryRepository:
                     point.ollama_tokens_per_second,
                     point.llama_tokens_per_second,
                     point.cpu_usage,
+                    point.cpu_kernel_usage,
                     point.gpu_usage,
                     point.gpu_temperature_c,
                     point.ram_usage,
                     point.vram_usage,
                     point.disk_read_mb_s,
                     point.disk_write_mb_s,
+                    point.net_recv_mb_s,
+                    point.net_send_mb_s,
                 ),
             )
             connection.executemany(
@@ -393,12 +411,15 @@ class HistoryRepository:
                     AVG(ollama_tokens_per_second) AS ollama_tokens_per_second,
                     AVG(llama_tokens_per_second) AS llama_tokens_per_second,
                     AVG(cpu_usage) AS cpu_usage,
+                    AVG(cpu_kernel_usage) AS cpu_kernel_usage,
                     AVG(gpu_usage) AS gpu_usage,
                     AVG(gpu_temperature_c) AS gpu_temperature_c,
                     AVG(ram_usage) AS ram_usage,
                     AVG(vram_usage) AS vram_usage,
                     AVG(disk_read_mb_s) AS disk_read_mb_s,
-                    AVG(disk_write_mb_s) AS disk_write_mb_s
+                    AVG(disk_write_mb_s) AS disk_write_mb_s,
+                    AVG(net_recv_mb_s) AS net_recv_mb_s,
+                    AVG(net_send_mb_s) AS net_send_mb_s
                 FROM ranked
                 GROUP BY bucket
                 ORDER BY bucket ASC
@@ -418,6 +439,7 @@ class HistoryRepository:
                 ollama_tokens_per_second=round(row["ollama_tokens_per_second"], 2),
                 llama_tokens_per_second=round(float(row["llama_tokens_per_second"] or 0.0), 2),
                 cpu_usage=round(row["cpu_usage"], 2),
+                cpu_kernel_usage=round(float(row["cpu_kernel_usage"] or 0.0), 2),
                 gpu_usage=round(row["gpu_usage"], 2),
                 gpu_temperature_c=(
                     round(row["gpu_temperature_c"], 2)
@@ -428,6 +450,8 @@ class HistoryRepository:
                 vram_usage=round(row["vram_usage"], 2),
                 disk_read_mb_s=round(float(row["disk_read_mb_s"] or 0.0), 1),
                 disk_write_mb_s=round(float(row["disk_write_mb_s"] or 0.0), 1),
+                net_recv_mb_s=round(float(row["net_recv_mb_s"] or 0.0), 2),
+                net_send_mb_s=round(float(row["net_send_mb_s"] or 0.0), 2),
             )
             for row in rows
         ]

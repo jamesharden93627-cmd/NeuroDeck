@@ -54,12 +54,14 @@ from app.services.pricing import (
     query_cost_analytics,
     save_pricing_config,
 )
+from app.services.process_inspector import ProcessInspectorService, ProcessSortKey
 
 
 history_repository = HistoryRepository(
     settings.database_path, settings.history_retention_days
 )
 mcp_controller = McpAccessController(settings.database_path)
+process_inspector = ProcessInspectorService()
 ollama_live_tracker = OllamaLiveTracker()
 ollama_collector = OllamaCollector(
     settings.ollama_base_url,
@@ -350,6 +352,38 @@ async def history_events(
     """返回持续硬件高负载/高温区间事件与显式未采集空档（gap）。"""
 
     return await asyncio.to_thread(query_history_events, history_repository, time_range, limit)
+
+
+@app.get("/api/hardware/processes", response_model=None)
+async def hardware_processes(
+    sort_by: ProcessSortKey = Query(default="cpu"),
+    search: str = Query(default="", max_length=120),
+    group_by_name: bool = Query(default=False),
+    ai_only: bool = Query(default=False),
+    limit: int = Query(default=120, ge=1, le=300),
+) -> dict[str, object]:
+    """纯只读获取本机进程列表（支持按应用合并、AI/开发进程筛选与资源排序）。"""
+
+    return await asyncio.to_thread(
+        process_inspector.list_processes,
+        sort_by=sort_by,
+        search=search,
+        group_by_name=group_by_name,
+        ai_only=ai_only,
+        limit=limit,
+    )
+
+
+@app.get("/api/hardware/processes/{pid}/inspect", response_model=None)
+async def inspect_hardware_process(pid: int) -> dict[str, object]:
+    """纯只读深度检查单个 PID 的概况、打开文件、网络连接与线程列表。"""
+
+    if pid <= 0:
+        raise HTTPException(status_code=400, detail="Invalid PID")
+    detail = await asyncio.to_thread(process_inspector.inspect_process, pid)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="Process not found or inaccessible")
+    return detail
 
 
 @app.get("/api/analytics/token-volume", response_model=list[TokenVolumeBucket])

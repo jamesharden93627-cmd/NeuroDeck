@@ -258,3 +258,54 @@ def test_hardware_collector_gpu_low_power_sleep_and_idle_backoff(monkeypatch: py
     assert fourth.gpu_power_w is None
     assert fourth.gpu_name == "RTX 4060 Laptop GPU"
 
+
+def test_hardware_collector_extended_host_metrics(monkeypatch: pytest.MonkeyPatch) -> None:
+    collector = HardwareCollector(amd_reader=None, nvml_reader=None)  # type: ignore[arg-type]
+
+    async def no_nvidia() -> None:
+        return None
+
+    monkeypatch.setattr(collector, "_collect_nvidia", no_nvidia)
+    monkeypatch.setattr(
+        "app.collectors.hardware.psutil.cpu_percent",
+        lambda interval=None, percpu=False: [12.0, 28.0, 40.0, 20.0] if percpu else 25.0,
+    )
+    monkeypatch.setattr(
+        "app.collectors.hardware.psutil.cpu_times_percent",
+        lambda interval=None: SimpleNamespace(system=9.5, user=15.5, idle=75.0),
+    )
+
+    net_samples = iter([
+        SimpleNamespace(bytes_recv=1_000_000, bytes_sent=500_000),
+        SimpleNamespace(
+            bytes_recv=1_000_000 + 25 * 1024 * 1024,
+            bytes_sent=500_000 + 10 * 1024 * 1024,
+        ),
+    ])
+    monkeypatch.setattr(
+        "app.collectors.hardware.psutil.net_if_stats",
+        lambda: {"eth0": SimpleNamespace(isup=True)},
+    )
+    monkeypatch.setattr(
+        "app.collectors.hardware.psutil.net_io_counters",
+        lambda pernic=False: {"eth0": SimpleNamespace(bytes_recv=2000, bytes_sent=1000)} if pernic else next(net_samples),
+    )
+
+    first = asyncio.run(collector.collect())
+    assert collector._last_net_io is not None
+    t0, r0, s0 = collector._last_net_io
+    collector._last_net_io = (t0 - 1.0, r0, s0)
+    second = asyncio.run(collector.collect())
+    collector.close()
+
+    assert first.cpu_per_core_usage == [12.0, 28.0, 40.0, 20.0]
+    assert first.cpu_usage == 25.0
+    assert first.cpu_kernel_usage == 9.5
+    assert first.ram_available_gb >= 0.0
+    assert first.process_count >= 1
+    assert first.thread_count >= 1
+    assert first.net_interface_name == "eth0"
+    assert 22.0 <= second.net_recv_mb_s <= 28.0
+    assert 8.0 <= second.net_send_mb_s <= 12.0
+
+

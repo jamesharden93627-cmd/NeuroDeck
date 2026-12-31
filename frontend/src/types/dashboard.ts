@@ -24,14 +24,31 @@ export interface ProviderSnapshot {
   detail: string | null;
 }
 
+export interface DiskVolumeInfo {
+  mount: string;
+  device: string;
+  fstype: string;
+  used_gb: number;
+  total_gb: number;
+  percent: number;
+}
+
 export interface HardwareSnapshot {
   cpu_name?: string;
   cpu_cores_physical?: number;
   cpu_cores_logical?: number;
   cpu_usage: number;
+  cpu_kernel_usage?: number;
+  cpu_per_core_usage?: number[];
   cpu_frequency_mhz: number;
+  cpu_base_frequency_mhz?: number;
   ram_used_gb: number;
   ram_total_gb: number;
+  ram_available_gb?: number;
+  ram_cached_gb?: number | null;
+  ram_free_gb?: number | null;
+  ram_committed_gb?: number | null;
+  ram_commit_limit_gb?: number | null;
   gpu_available: boolean;
   gpu_name: string;
   gpu_usage: number;
@@ -54,7 +71,32 @@ export interface HardwareSnapshot {
   gpu_low_power?: boolean;
   disk_read_mb_s?: number;
   disk_write_mb_s?: number;
+  disk_volumes?: DiskVolumeInfo[];
+  net_recv_mb_s?: number;
+  net_send_mb_s?: number;
+  net_interface_name?: string;
+  process_count?: number;
+  thread_count?: number;
+  handle_count?: number | null;
   uptime_seconds: number;
+}
+
+export interface HardwareLiveSample {
+  timestamp: string;
+  timeMs: number;
+  cpu_usage: number;
+  cpu_kernel_usage: number;
+  cpu_per_core_usage: number[];
+  ram_percent: number;
+  ram_used_gb: number;
+  disk_read_mb_s: number;
+  disk_write_mb_s: number;
+  net_recv_mb_s: number;
+  net_send_mb_s: number;
+  gpu_usage: number;
+  vram_percent: number;
+  gpu_temperature_c: number | null;
+  gpu_power_w: number | null;
 }
 
 export interface TrendPoint {
@@ -68,12 +110,15 @@ export interface TrendPoint {
   ollama_tokens_per_second: number;
   llama_tokens_per_second?: number;
   cpu_usage: number;
+  cpu_kernel_usage?: number;
   gpu_usage: number;
   gpu_temperature_c?: number | null;
   ram_usage: number;
   vram_usage: number;
   disk_read_mb_s?: number;
   disk_write_mb_s?: number;
+  net_recv_mb_s?: number;
+  net_send_mb_s?: number;
 }
 
 export interface TokenVolumeBucket {
@@ -354,5 +399,90 @@ export interface McpSettingsResponse {
   agent_prompt: string;
   tools: McpToolInfo[];
 }
+
+export type ProcessSortKey = "cpu" | "memory" | "disk_read" | "disk_write" | "threads" | "name" | "pid";
+
+export interface ProcessListItem {
+  pid: number;
+  ppid: number;
+  name: string;
+  username: string;
+  status: string;
+  cpu_percent: number;
+  memory_mb: number;
+  memory_percent: number;
+  disk_read_kb_s: number;
+  disk_write_kb_s: number;
+  num_threads: number;
+  num_handles: number | null;
+  uptime_seconds: number;
+  process_count: number;
+  pids: number[];
+  ai_tag: string | null;
+}
+
+export interface ProcessListResponse {
+  timestamp: string;
+  grouped: boolean;
+  total_processes: number;
+  total_threads: number;
+  matched_count: number;
+  items: ProcessListItem[];
+}
+
+export interface ProcessInspectSection<T> {
+  items: T[];
+  total: number;
+  truncated: boolean;
+  access_denied: boolean;
+}
+
+export interface ProcessInspectResponse {
+  timestamp: string;
+  readonly: true;
+  basic: {
+    pid: number;
+    ppid: number;
+    parent_name: string;
+    name: string;
+    exe: string;
+    cwd: string;
+    cmdline_preview: string;
+    status: string;
+    username: string;
+    nice: number | null;
+    create_time: string;
+    uptime_seconds: number;
+    cpu_percent: number;
+    memory_rss_mb: number;
+    memory_vms_mb: number;
+    memory_percent: number;
+    io_read_mb: number | null;
+    io_write_mb: number | null;
+    num_threads: number;
+    num_handles: number | null;
+    children_count: number;
+    children: Array<{ pid: number; name: string; memory_mb: number }>;
+    ai_tag: string | null;
+    access_limited: boolean;
+    is_self: boolean;
+  };
+  open_files: ProcessInspectSection<{ path: string; fd: number }>;
+  connections: ProcessInspectSection<{
+    fd: number;
+    family: string;
+    type: string;
+    laddr: string;
+    raddr: string;
+    status: string;
+  }>;
+  threads: ProcessInspectSection<{
+    id: number;
+    user_time: number;
+    system_time: number;
+    total_time: number;
+  }>;
+}
+
 
 

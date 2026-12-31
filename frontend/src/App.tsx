@@ -25,6 +25,7 @@ export function App() {
     snapshot,
     connection,
     history,
+    hardwareLive,
     historyLoading,
     historyError,
     tokenActivity,
@@ -52,7 +53,7 @@ export function App() {
     onEscape: handleEscape,
   });
 
-  const detailProps = { snapshot, history, tokenActivity, range, historyLoading, activityLoading, onNavigate: setView };
+  const detailProps = { snapshot, history, hardwareLive, tokenActivity, range, historyLoading, activityLoading, onNavigate: setView };
 
   if (hudMode) {
     return (

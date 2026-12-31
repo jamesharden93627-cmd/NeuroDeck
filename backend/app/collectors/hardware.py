@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import ctypes
 import io
 import json
 import os
@@ -18,11 +19,62 @@ import psutil
 from app.collectors.amd_adl import AmdAdlReader
 from app.collectors.base import BaseCollector
 from app.collectors.nvml import NvmlReader, ThrottleAccumulator, decode_throttle_reasons
-from app.schemas.dashboard import HardwareSnapshot
+from app.schemas.dashboard import DiskVolumeInfo, HardwareSnapshot
 
 _NVIDIA_SMI_MISSING_BACKOFF_SECONDS = 60.0
 _IDLE_ENTER_SECONDS = 20.0
+_VOLUMES_CACHE_SECONDS = 30.0
+_NET_IFACE_CACHE_SECONDS = 30.0
+_PROC_SUMMARY_CACHE_SECONDS = 3.0
 _GENERIC_GPU_NAMES = frozenset({"Windows GPU", "AMD Radeon(TM) Graphics", "AMD Radeon Graphics"})
+_VIRTUAL_NET_KEYWORDS = ("loopback", "vethernet", "wsl", "docker", "clash", "mihomo", "tun", "tap", "tailscale", "zerotier")
+_SKIP_FSTYPES = frozenset({"squashfs", "tmpfs", "devtmpfs", "overlay", "proc", "sysfs", "cgroup", "cgroup2", "autofs"})
+
+
+class _WindowsPerformanceInfo(ctypes.Structure):
+    _fields_ = [
+        ("cb", ctypes.c_uint32),
+        ("CommitTotal", ctypes.c_size_t),
+        ("CommitLimit", ctypes.c_size_t),
+        ("CommitPeak", ctypes.c_size_t),
+        ("PhysicalTotal", ctypes.c_size_t),
+        ("PhysicalAvailable", ctypes.c_size_t),
+        ("SystemCache", ctypes.c_size_t),
+        ("KernelTotal", ctypes.c_size_t),
+        ("KernelPaged", ctypes.c_size_t),
+        ("KernelNonpaged", ctypes.c_size_t),
+        ("PageSize", ctypes.c_size_t),
+        ("HandleCount", ctypes.c_uint32),
+        ("ProcessCount", ctypes.c_uint32),
+        ("ThreadCount", ctypes.c_uint32),
+    ]
+
+
+def _read_windows_performance_info() -> dict[str, float | int] | None:
+    """调用标准无特权 Win32 GetPerformanceInfo 一次性读取提交内存、系统缓存、进程/线程/句柄总数。"""
+
+    if sys.platform != "win32":
+        return None
+    try:
+        psapi = ctypes.WinDLL("psapi.dll")
+        psapi.GetPerformanceInfo.argtypes = [ctypes.POINTER(_WindowsPerformanceInfo), ctypes.c_uint32]
+        psapi.GetPerformanceInfo.restype = ctypes.c_int
+        info = _WindowsPerformanceInfo()
+        info.cb = ctypes.sizeof(info)
+        if not psapi.GetPerformanceInfo(ctypes.byref(info), info.cb):
+            return None
+        page = float(info.PageSize or 4096)
+        gb = 1024.0**3
+        return {
+            "committed_gb": round(info.CommitTotal * page / gb, 1),
+            "commit_limit_gb": round(info.CommitLimit * page / gb, 1),
+            "cached_gb": round(info.SystemCache * page / gb, 1),
+            "process_count": int(info.ProcessCount),
+            "thread_count": int(info.ThreadCount),
+            "handle_count": int(info.HandleCount),
+        }
+    except (OSError, AttributeError, ValueError):
+        return None
 
 
 def _safe_float(value: str) -> float | None:
@@ -37,9 +89,10 @@ def _safe_float(value: str) -> float | None:
         return None
 
 
-def _detect_cpu_name() -> str:
-    """一次性读取可读 CPU 型号，避免每次轮询重复访问系统接口。"""
+def _detect_cpu_identity() -> tuple[str, float]:
+    """一次性读取可读 CPU 型号与基准主频（MHz），避免每次轮询重复访问系统接口。"""
 
+    base_mhz = 0.0
     if sys.platform == "win32":
         try:
             import winreg
@@ -48,17 +101,28 @@ def _detect_cpu_name() -> str:
                 winreg.HKEY_LOCAL_MACHINE,
                 r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
             ) as key:
+                try:
+                    mhz_val, _ = winreg.QueryValueEx(key, "~MHz")
+                    base_mhz = float(mhz_val)
+                except OSError:
+                    pass
                 value, _ = winreg.QueryValueEx(key, "ProcessorNameString")
                 cleaned = " ".join(str(value).split())
                 if cleaned:
-                    return cleaned
+                    return cleaned, round(base_mhz, 0)
         except OSError:
             pass
-    return " ".join(platform.processor().split())
+    try:
+        freq = psutil.cpu_freq()
+        if freq and freq.max:
+            base_mhz = float(freq.max)
+    except OSError:
+        pass
+    return " ".join(platform.processor().split()), round(base_mhz, 0)
 
 
 class HardwareCollector(BaseCollector[HardwareSnapshot]):
-    """采集 CPU/RAM/磁盘吞吐，并优先使用原生 NVML / ADL2 读取 GPU 遥测。
+    """采集 CPU/RAM/磁盘/网络吞吐，并优先使用原生 NVML / ADL2 读取 GPU 遥测。
 
     - NVIDIA 优先复用 System32 `nvml.dll`（<1ms、含功耗上限、PCIe、P-State、降频原因累计），
       不可用时回退 `nvidia-smi`（缺失时 60 秒退避避免每秒起失败子进程）。
@@ -83,7 +147,7 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
     ) -> None:
         self._cached_windows_gpu: dict[str, object] | None = None
         self._windows_gpu_cached_at = 0.0
-        self._cpu_name = _detect_cpu_name()
+        self._cpu_name, self._cpu_base_frequency_mhz = _detect_cpu_identity()
         self._cpu_cores_physical = psutil.cpu_count(logical=False) or 0
         self._cpu_cores_logical = psutil.cpu_count(logical=True) or 0
         self._amd_reader = amd_reader if amd_reader is not None else AmdAdlReader()
@@ -91,6 +155,13 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
         self._throttle_accumulator = ThrottleAccumulator()
         self._nvidia_smi_missing_until = 0.0
         self._last_disk_io: tuple[float, int, int] | None = None
+        self._last_net_io: tuple[float, int, int] | None = None
+        self._cached_volumes: list[DiskVolumeInfo] = []
+        self._volumes_cached_at = 0.0
+        self._cached_net_iface = ""
+        self._net_iface_cached_at = 0.0
+        self._cached_proc_counts: tuple[int, int, int | None] = (0, 0, None)
+        self._proc_counts_cached_at = 0.0
 
         self._is_gpu_workload_active = is_gpu_workload_active
         self._is_gpu_powered_on = is_gpu_powered_on
@@ -143,6 +214,118 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
         read_mb_s = max(0.0, (read_bytes - previous[1]) / elapsed / (1024 * 1024))
         write_mb_s = max(0.0, (write_bytes - previous[2]) / elapsed / (1024 * 1024))
         return round(read_mb_s, 1), round(write_mb_s, 1)
+
+    def _sample_net_io(self) -> tuple[float, float]:
+        """按字节差值计算实时整机网络收/发吞吐（MB/s），首帧安全返回 0。"""
+
+        try:
+            counters = psutil.net_io_counters()
+        except OSError:
+            return 0.0, 0.0
+        if counters is None:
+            return 0.0, 0.0
+        now = time.monotonic()
+        recv_bytes = int(counters.bytes_recv)
+        sent_bytes = int(counters.bytes_sent)
+        previous = self._last_net_io
+        self._last_net_io = (now, recv_bytes, sent_bytes)
+        if previous is None:
+            return 0.0, 0.0
+        elapsed = now - previous[0]
+        if elapsed <= 0.05:
+            return 0.0, 0.0
+        recv_mb_s = max(0.0, (recv_bytes - previous[1]) / elapsed / (1024 * 1024))
+        sent_mb_s = max(0.0, (sent_bytes - previous[2]) / elapsed / (1024 * 1024))
+        return round(recv_mb_s, 2), round(sent_mb_s, 2)
+
+    def _sample_net_interface(self, now: float) -> str:
+        """缓存检测当前主要活跃物理网卡名称（避开虚拟/回环接口）。"""
+
+        if self._cached_net_iface and (now - self._net_iface_cached_at) < _NET_IFACE_CACHE_SECONDS:
+            return self._cached_net_iface
+        try:
+            stats = psutil.net_if_stats()
+            per_nic = psutil.net_io_counters(pernic=True)
+        except OSError:
+            return self._cached_net_iface
+        candidates: list[tuple[int, int, str]] = []
+        for name, st in stats.items():
+            if not st.isup:
+                continue
+            low = name.lower()
+            is_virtual = any(k in low for k in _VIRTUAL_NET_KEYWORDS)
+            io_nic = per_nic.get(name)
+            traffic = int(io_nic.bytes_recv + io_nic.bytes_sent) if io_nic else 0
+            candidates.append((1 if is_virtual else 0, -traffic, name))
+        if candidates:
+            candidates.sort()
+            self._cached_net_iface = candidates[0][2]
+            self._net_iface_cached_at = now
+        return self._cached_net_iface
+
+    def _sample_disk_volumes(self, now: float) -> list[DiskVolumeInfo]:
+        """每 30 秒刷新本地已挂载磁盘卷容量信息，用于磁盘详情页展示。"""
+
+        if self._cached_volumes and (now - self._volumes_cached_at) < _VOLUMES_CACHE_SECONDS:
+            return self._cached_volumes
+        volumes: list[DiskVolumeInfo] = []
+        seen: set[str] = set()
+        try:
+            partitions = psutil.disk_partitions(all=False)
+        except OSError:
+            return self._cached_volumes
+        for part in partitions:
+            if not part.mountpoint or part.mountpoint in seen:
+                continue
+            if part.fstype.lower() in _SKIP_FSTYPES or "cdrom" in part.opts.lower():
+                continue
+            try:
+                usage = psutil.disk_usage(part.mountpoint)
+            except OSError:
+                continue
+            if usage.total <= 0:
+                continue
+            seen.add(part.mountpoint)
+            volumes.append(
+                DiskVolumeInfo(
+                    mount=part.mountpoint,
+                    device=part.device,
+                    fstype=part.fstype,
+                    used_gb=round(usage.used / 1024**3, 1),
+                    total_gb=round(usage.total / 1024**3, 1),
+                    percent=round(usage.percent, 1),
+                )
+            )
+            if len(volumes) >= 8:
+                break
+        self._cached_volumes = volumes
+        self._volumes_cached_at = now
+        return self._cached_volumes
+
+    def _sample_process_counts(self, now: float, win_perf: dict[str, float | int] | None) -> tuple[int, int, int | None]:
+        """读取整机进程、线程与句柄数；Windows 走 GetPerformanceInfo，其他平台每 3 秒轻量汇总。"""
+
+        if win_perf is not None:
+            return (
+                int(win_perf["process_count"]),
+                int(win_perf["thread_count"]),
+                int(win_perf["handle_count"]),
+            )
+        if self._proc_counts_cached_at > 0 and (now - self._proc_counts_cached_at) < _PROC_SUMMARY_CACHE_SECONDS:
+            return self._cached_proc_counts
+        proc_count = 0
+        thread_count = 0
+        try:
+            for proc in psutil.process_iter(attrs=["num_threads"]):
+                proc_count += 1
+                nt = proc.info.get("num_threads")
+                if isinstance(nt, int):
+                    thread_count += nt
+        except OSError:
+            pass
+        self._cached_proc_counts = (proc_count, thread_count, None)
+        self._proc_counts_cached_at = now
+        return self._cached_proc_counts
 
     def _workload_active(self) -> bool:
         if self._is_gpu_workload_active is None:
@@ -218,23 +401,83 @@ class HardwareCollector(BaseCollector[HardwareSnapshot]):
     async def collect(self) -> HardwareSnapshot:
         """并行收集系统和 GPU 数据。"""
 
+        now = time.monotonic()
         memory = psutil.virtual_memory()
         frequency = psutil.cpu_freq()
+        cpu_usage = round(float(psutil.cpu_percent(interval=None)), 1)
+        try:
+            times_pct = psutil.cpu_times_percent(interval=None)
+            raw_kernel = float(getattr(times_pct, "system", 0.0) or 0.0)
+            cpu_kernel_usage = round(max(0.0, min(cpu_usage, raw_kernel)), 1)
+        except OSError:
+            cpu_kernel_usage = 0.0
+        try:
+            per_core = [round(float(v), 1) for v in psutil.cpu_percent(interval=None, percpu=True)]
+        except OSError:
+            per_core = []
+
+        win_perf = _read_windows_performance_info()
+        ram_used_gb = round((memory.total - memory.available) / 1024**3, 1)
+        ram_total_gb = round(memory.total / 1024**3, 1)
+        ram_available_gb = round(memory.available / 1024**3, 1)
+
+        ram_cached_gb: float | None = None
+        ram_free_gb: float | None = None
+        ram_committed_gb: float | None = None
+        ram_commit_limit_gb: float | None = None
+
+        if win_perf is not None:
+            ram_cached_gb = float(win_perf["cached_gb"])
+            ram_committed_gb = float(win_perf["committed_gb"])
+            ram_commit_limit_gb = float(win_perf["commit_limit_gb"])
+            ram_free_gb = round(max(0.0, ram_available_gb - ram_cached_gb), 1)
+        else:
+            cached_bytes = int(getattr(memory, "cached", 0) or 0) + int(getattr(memory, "buffers", 0) or 0)
+            if cached_bytes > 0:
+                ram_cached_gb = round(cached_bytes / 1024**3, 1)
+            free_bytes = getattr(memory, "free", None)
+            if isinstance(free_bytes, (int, float)):
+                ram_free_gb = round(float(free_bytes) / 1024**3, 1)
+            try:
+                swap = psutil.swap_memory()
+                ram_committed_gb = round((memory.total - memory.available + swap.used) / 1024**3, 1)
+                ram_commit_limit_gb = round((memory.total + swap.total) / 1024**3, 1)
+            except OSError:
+                pass
+
         disk_read_mb_s, disk_write_mb_s = self._sample_disk_io()
+        net_recv_mb_s, net_send_mb_s = self._sample_net_io()
+        net_interface_name = self._sample_net_interface(now)
+        disk_volumes = self._sample_disk_volumes(now)
+        process_count, thread_count, handle_count = self._sample_process_counts(now, win_perf)
+
         base = HardwareSnapshot(
             cpu_name=self._cpu_name,
             cpu_cores_physical=self._cpu_cores_physical,
             cpu_cores_logical=self._cpu_cores_logical,
-            cpu_usage=round(psutil.cpu_percent(interval=None), 1),
+            cpu_usage=cpu_usage,
+            cpu_kernel_usage=cpu_kernel_usage,
+            cpu_per_core_usage=per_core,
             cpu_frequency_mhz=round(frequency.current, 0) if frequency else 0.0,
-            ram_used_gb=round((memory.total - memory.available) / 1024**3, 1),
-            ram_total_gb=round(memory.total / 1024**3, 1),
+            cpu_base_frequency_mhz=self._cpu_base_frequency_mhz,
+            ram_used_gb=ram_used_gb,
+            ram_total_gb=ram_total_gb,
+            ram_available_gb=ram_available_gb,
+            ram_cached_gb=ram_cached_gb,
+            ram_free_gb=ram_free_gb,
+            ram_committed_gb=ram_committed_gb,
+            ram_commit_limit_gb=ram_commit_limit_gb,
             disk_read_mb_s=disk_read_mb_s,
             disk_write_mb_s=disk_write_mb_s,
+            disk_volumes=disk_volumes,
+            net_recv_mb_s=net_recv_mb_s,
+            net_send_mb_s=net_send_mb_s,
+            net_interface_name=net_interface_name,
+            process_count=process_count,
+            thread_count=thread_count,
+            handle_count=handle_count,
             uptime_seconds=max(0, int(time.time() - psutil.boot_time())),
         )
-
-        now = time.monotonic()
         sleeping = self._gpu_sleeping_snapshot()
         if sleeping is not None:
             return base.model_copy(update=sleeping)
