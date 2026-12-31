@@ -55,16 +55,35 @@ class ProviderSnapshot(BaseModel):
     detail: str | None = None
 
 
+class DiskVolumeInfo(BaseModel):
+    """单个逻辑卷容量与占用摘要。"""
+
+    mount: str
+    device: str = ""
+    fstype: str = ""
+    used_gb: float = 0.0
+    total_gb: float = 0.0
+    percent: float = 0.0
+
+
 class HardwareSnapshot(BaseModel):
-    """本机 CPU、内存与首张 GPU 的实时状态。"""
+    """本机 CPU、内存、磁盘、网络与首张 GPU 的实时状态。"""
 
     cpu_name: str = ""
     cpu_cores_physical: int = 0
     cpu_cores_logical: int = 0
     cpu_usage: float = 0.0
+    cpu_kernel_usage: float = 0.0
+    cpu_per_core_usage: list[float] = Field(default_factory=list)
     cpu_frequency_mhz: float = 0.0
+    cpu_base_frequency_mhz: float = 0.0
     ram_used_gb: float = 0.0
     ram_total_gb: float = 0.0
+    ram_available_gb: float = 0.0
+    ram_cached_gb: float | None = None
+    ram_free_gb: float | None = None
+    ram_committed_gb: float | None = None
+    ram_commit_limit_gb: float | None = None
     gpu_available: bool = False
     gpu_name: str = "GPU unavailable"
     gpu_usage: float = 0.0
@@ -94,6 +113,13 @@ class HardwareSnapshot(BaseModel):
     gpu_low_power: bool = False
     disk_read_mb_s: float = 0.0
     disk_write_mb_s: float = 0.0
+    disk_volumes: list[DiskVolumeInfo] = Field(default_factory=list)
+    net_recv_mb_s: float = 0.0
+    net_send_mb_s: float = 0.0
+    net_interface_name: str = ""
+    process_count: int = 0
+    thread_count: int = 0
+    handle_count: int | None = None
     uptime_seconds: int = 0
 
 
@@ -110,12 +136,15 @@ class TrendPoint(BaseModel):
     ollama_tokens_per_second: float = 0.0
     llama_tokens_per_second: float = 0.0
     cpu_usage: float = 0.0
+    cpu_kernel_usage: float = 0.0
     gpu_usage: float = 0.0
     gpu_temperature_c: float | None = None
     ram_usage: float = 0.0
     vram_usage: float = 0.0
     disk_read_mb_s: float = 0.0
     disk_write_mb_s: float = 0.0
+    net_recv_mb_s: float = 0.0
+    net_send_mb_s: float = 0.0
 
 
 class SignalEvent(BaseModel):

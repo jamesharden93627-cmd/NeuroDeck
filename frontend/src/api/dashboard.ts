@@ -10,6 +10,9 @@ import type {
   OverviewSnapshot,
   PricingConfig,
   PricingSettingsResponse,
+  ProcessInspectResponse,
+  ProcessListResponse,
+  ProcessSortKey,
   TimeRange,
   TokenActivityPoint,
   TokenVolumeBucket,
@@ -280,6 +283,34 @@ export async function updateMcpSettings(enabled: boolean): Promise<McpSettingsRe
   });
   if (!response.ok) throw new Error(`Save MCP settings failed: ${response.status}`);
   return response.json() as Promise<McpSettingsResponse>;
+}
+
+/** 功能：纯只读获取本机实时进程排行（支持按应用合并、AI/开发进程筛选与搜索）。 */
+export async function fetchHardwareProcesses(
+  options: {
+    sortBy?: ProcessSortKey;
+    search?: string;
+    groupByName?: boolean;
+    aiOnly?: boolean;
+    limit?: number;
+  } = {},
+  signal?: AbortSignal,
+): Promise<ProcessListResponse> {
+  const params = new URLSearchParams();
+  if (options.sortBy) params.set("sort_by", options.sortBy);
+  if (options.search) params.set("search", options.search);
+  if (options.groupByName) params.set("group_by_name", "true");
+  if (options.aiOnly) params.set("ai_only", "true");
+  if (options.limit) params.set("limit", String(options.limit));
+  return fetchJson(`/api/hardware/processes?${params.toString()}`, signal);
+}
+
+/** 功能：纯只读深度检查单个 PID 的概况、打开文件、网络连接与线程明细。 */
+export async function inspectHardwareProcess(
+  pid: number,
+  signal?: AbortSignal,
+): Promise<ProcessInspectResponse> {
+  return fetchJson(`/api/hardware/processes/${encodeURIComponent(String(pid))}/inspect`, signal);
 }
 
 export function realtimeUrl(): string {

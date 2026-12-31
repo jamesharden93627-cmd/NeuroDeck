@@ -1,0 +1,1814 @@
+/* ==========================================================================
+   Argus-inspired Hardware Workbench & Read-Only Process Inspector Styles
+   Supports both Obsidian Dark mode and Porcelain Light mode ([data-theme="light"]).
+   ========================================================================== */
+
+.hw-page-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+/* 1. Compact Hardware Top Bar & Underlined Navigation Tabs */
+.hw-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+  padding: 10px 18px;
+  border-radius: 14px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+}
+
+.hw-topbar-left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  min-width: 0;
+}
+
+.hw-compact-crumb {
+  margin-bottom: 0;
+  padding-right: 12px;
+  border-right: 1px solid var(--v-border);
+}
+
+.hw-nav-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hw-nav-tabs button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--v-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.hw-nav-tabs button:hover {
+  color: var(--v-ink);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.hw-nav-tabs button.is-active {
+  color: var(--v-ink);
+}
+
+.hw-nav-tabs button.is-active::after {
+  content: "";
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: -2px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--v-cyan);
+}
+
+.hw-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--v-ink-2);
+  font-family: var(--v-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-nav-tabs button.is-active .hw-tab-count {
+  background: rgba(6, 182, 212, 0.16);
+  color: var(--v-cyan);
+}
+
+.hw-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.hw-topbar-uptime {
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 2. Performance Workbench: Master-Detail Split */
+.hw-workbench {
+  display: grid;
+  grid-template-columns: 268px minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.hw-device-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hw-device-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px 11px 14px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: var(--v-card);
+  color: var(--v-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.hw-device-item:hover {
+  background: var(--v-card-hover);
+  border-color: var(--v-border-hover);
+}
+
+.hw-device-item.is-selected {
+  background: var(--v-card-active);
+  border-color: var(--v-border-hover);
+  box-shadow: inset 3px 0 0 var(--device-accent, var(--v-cyan));
+}
+
+.hw-device-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hw-device-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--v-ink);
+  line-height: 1.25;
+}
+
+.hw-device-sub {
+  font-size: 11px;
+  color: var(--v-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-device-readout {
+  font-size: 11.5px;
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--v-ink-2);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hw-device-item.is-selected .hw-device-readout {
+  color: var(--v-ink);
+}
+
+.hw-mini-spark-box {
+  width: 78px;
+  height: 42px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid var(--v-border);
+  background: rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.hw-mini-spark-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* 3. Performance Right Stage */
+.hw-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 22px;
+  border-radius: 14px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  min-width: 0;
+}
+
+.hw-stage-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hw-stage-title-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.hw-stage-title-group h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--v-ink);
+}
+
+.hw-pill-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--v-border);
+}
+
+.hw-pill-toggle button {
+  padding: 4px 11px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v-ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.hw-pill-toggle button:hover {
+  color: var(--v-ink);
+}
+
+.hw-pill-toggle button.is-active {
+  background: var(--v-card-hi);
+  color: var(--v-ink);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+.hw-pill-toggle.is-subtle button {
+  font-size: 11.5px;
+  padding: 3px 9px;
+}
+
+.hw-stage-model-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.hw-stage-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--v-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.hw-meta-pill.is-accent {
+  border-color: rgba(6, 182, 212, 0.35);
+  background: rgba(6, 182, 212, 0.12);
+  color: var(--v-cyan);
+}
+
+.hw-meta-pill.is-muted {
+  border-style: dashed;
+  color: var(--v-ink-3);
+}
+
+.hw-stage-model-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--v-ink-2);
+  max-width: 340px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 4. Smooth Rolling Chart */
+.hw-stage-chart-block {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.hw-stage-chart-top,
+.hw-stage-chart-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--v-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-stage-chart-ceiling {
+  font-family: var(--v-font-mono);
+}
+
+.hw-stage-chart-frame {
+  position: relative;
+  width: 100%;
+  height: 232px;
+  border-radius: 8px;
+  border: 1px solid var(--v-border);
+  background: rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.hw-stage-chart-block.is-compact .hw-stage-chart-frame {
+  height: 134px;
+}
+
+.hw-stage-chart-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: crosshair;
+}
+
+.hw-stage-tooltip {
+  position: absolute;
+  top: 10px;
+  transform: translateX(10px);
+  z-index: 4;
+  min-width: 148px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--v-border-hover);
+  background: rgba(20, 21, 26, 0.94);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hw-stage-tooltip.is-left {
+  transform: translateX(calc(-100% - 10px));
+}
+
+.hw-stage-tooltip-time {
+  font-size: 10.5px;
+  font-family: var(--v-font-mono);
+  color: var(--v-ink-3);
+}
+
+.hw-stage-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+}
+
+.hw-stage-tooltip-row strong {
+  margin-left: auto;
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--v-ink);
+}
+
+.hw-legend-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.hw-legend-swatch.is-dashed {
+  background: transparent;
+  border-top: 2px dashed var(--v-cyan);
+  height: 0;
+  width: 10px;
+}
+
+.hw-stage-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.hw-stage-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--v-ink-2);
+}
+
+.hw-legend-line {
+  display: inline-block;
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+}
+
+.hw-legend-line.is-dashed {
+  background: transparent;
+  border-top: 2px dashed var(--v-cyan);
+  height: 0;
+}
+
+.hw-gpu-dual-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 5. CPU Multi-Core Grid */
+.hw-multicore-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hw-multicore-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 8px;
+}
+
+.hw-core-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px;
+  border-radius: 9px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.hw-core-tile-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--v-ink-2);
+}
+
+.hw-core-tile-head strong {
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+}
+
+.hw-core-tile .hw-mini-spark-box {
+  width: 100%;
+  height: 44px;
+}
+
+/* 6. Memory Composition Bar */
+.hw-mem-comp-block {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.hw-mem-comp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--v-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-mem-comp-bar {
+  display: flex;
+  width: 100%;
+  height: 14px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--v-border);
+}
+
+.hw-mem-seg {
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.hw-mem-seg.is-used {
+  background: var(--v-purple);
+}
+
+.hw-mem-seg.is-cached {
+  background: rgba(99, 102, 241, 0.55);
+}
+
+.hw-mem-seg.is-free {
+  background: transparent;
+}
+
+.hw-mem-comp-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+}
+
+.hw-mem-comp-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hw-mem-comp-legend strong {
+  color: var(--v-ink);
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+
+.hw-dot.is-used {
+  background: var(--v-purple);
+}
+
+.hw-dot.is-cached {
+  background: rgba(99, 102, 241, 0.72);
+}
+
+.hw-dot.is-free {
+  background: var(--v-border-active);
+}
+
+/* 7. Bottom Argus 2-Column Metrics + Specs Split */
+.hw-stage-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(240px, 1fr);
+  gap: 20px 28px;
+  padding-top: 12px;
+  border-top: 1px solid var(--v-border);
+}
+
+.hw-big-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 18px;
+}
+
+.hw-big-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.hw-big-metric span {
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+}
+
+.hw-big-metric strong {
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--v-ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.hw-big-metric strong small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--v-ink-2);
+}
+
+.hw-big-metric strong.is-warn {
+  color: var(--v-amber);
+}
+
+.hw-big-metric strong.is-danger {
+  color: var(--v-red);
+}
+
+.hw-specs-table {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 20px;
+  border-left: 1px solid var(--v-border);
+}
+
+.hw-specs-table > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.hw-specs-table dt {
+  color: var(--v-ink-2);
+  flex-shrink: 0;
+}
+
+.hw-specs-table dd {
+  margin: 0;
+  color: var(--v-ink);
+  font-weight: 500;
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  word-break: break-word;
+}
+
+/* 8. Details Sub-Tab Cards & Bars */
+.hw-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.hw-detail-cards,
+.hw-volumes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.hw-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 14px;
+  border-radius: 11px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.hw-detail-card > span {
+  font-size: 11.5px;
+  color: var(--v-ink-2);
+}
+
+.hw-detail-card > strong {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--v-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-detail-card > small {
+  font-size: 11.5px;
+  color: var(--v-ink-3);
+  line-height: 1.4;
+}
+
+.hw-vol-head,
+.hw-vol-nums {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.hw-vol-head strong {
+  font-size: 14px;
+  font-family: var(--v-font-mono);
+  color: var(--v-ink);
+}
+
+.hw-vol-nums {
+  font-size: 12px;
+  color: var(--v-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.hw-vol-nums strong {
+  color: var(--v-ink);
+  font-family: var(--v-font-mono);
+}
+
+.hw-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  overflow: hidden;
+}
+
+.hw-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.hw-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hw-detail-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hw-detail-section-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--v-ink);
+}
+
+.hw-detail-section-head span {
+  font-size: 11.5px;
+  color: var(--v-ink-3);
+}
+
+.hw-core-bars-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px 14px;
+}
+
+.hw-core-bar-row {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+
+.hw-core-bar-label {
+  font-size: 11.5px;
+  font-family: var(--v-font-mono);
+  color: var(--v-ink-2);
+}
+
+.hw-core-bar-val {
+  font-size: 11.5px;
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--v-ink);
+}
+
+/* 9. Process Inspector Top 5-Card Strip (Argus Processes Header) */
+.proc-workbench {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.proc-summary-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.proc-summary-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 106px;
+  padding: 11px 13px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--v-border);
+  background: var(--v-card);
+  color: var(--v-ink);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+}
+
+.proc-summary-card:hover {
+  background: var(--v-card-hover);
+  border-color: var(--card-accent, var(--v-border-hover));
+  transform: translateY(-1px);
+}
+
+.proc-summary-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.proc-summary-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--v-ink-2);
+}
+
+.proc-summary-title i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+
+.proc-summary-ceil {
+  font-size: 10.5px;
+  font-family: var(--v-font-mono);
+  color: var(--v-ink-3);
+}
+
+.proc-summary-body {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.proc-summary-val {
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--v-ink);
+}
+
+.proc-summary-sub {
+  font-size: 11px;
+  color: var(--v-ink-2);
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proc-strip-spark {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 44px;
+  opacity: 0.78;
+  pointer-events: none;
+}
+
+/* 10. Process Inspector Toolbar */
+.proc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+}
+
+.proc-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 280px;
+  max-width: 440px;
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid var(--v-border);
+  background: rgba(0, 0, 0, 0.22);
+  color: var(--v-ink-2);
+}
+
+.proc-search-box:focus-within {
+  border-color: var(--v-cyan);
+}
+
+.proc-search-box input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--v-ink);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.proc-search-box input::placeholder {
+  color: var(--v-ink-3);
+}
+
+.proc-search-clear {
+  border: none;
+  background: transparent;
+  color: var(--v-ink-3);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 4px;
+}
+
+.proc-search-clear:hover {
+  color: var(--v-ink);
+}
+
+.proc-toolbar-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.proc-freeze-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--v-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.proc-freeze-pill.is-frozen {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fbbf24;
+  cursor: pointer;
+}
+
+.proc-readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 197, 94, 0.3);
+  background: rgba(34, 197, 94, 0.1);
+  color: var(--v-green);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* 11. Process Table + Right Inspector Drawer Split */
+.proc-main-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.proc-main-split.has-drawer {
+  grid-template-columns: minmax(0, 1fr) 380px;
+}
+
+.proc-table-card {
+  border-radius: 13px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.proc-table-scroll {
+  max-height: 620px;
+  overflow: auto;
+}
+
+.proc-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.proc-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 0;
+  background: var(--v-card-active);
+  border-bottom: 1px solid var(--v-border-hover);
+  text-align: left;
+  font-weight: 600;
+}
+
+.proc-sort-btn {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: none;
+  background: transparent;
+  color: var(--v-ink-2);
+  cursor: pointer;
+  text-align: inherit;
+}
+
+.proc-table thead th.align-right .proc-sort-btn {
+  align-items: flex-end;
+}
+
+.proc-sort-btn:hover {
+  color: var(--v-ink);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.proc-th-total {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--v-ink);
+  font-family: var(--v-font-mono);
+  white-space: nowrap;
+}
+
+.proc-th-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--v-ink-3);
+  white-space: nowrap;
+}
+
+.proc-table thead th.is-sorted .proc-th-label {
+  color: var(--v-cyan);
+}
+
+.proc-sort-caret {
+  font-style: normal;
+  font-size: 10px;
+}
+
+.proc-table tbody tr {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.proc-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.proc-table tbody td {
+  padding: 7px 10px;
+  white-space: nowrap;
+  color: var(--v-ink);
+}
+
+.proc-table .align-right {
+  text-align: right;
+}
+
+.proc-cell-name {
+  max-width: 280px;
+}
+
+.proc-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proc-name-text {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proc-mono-muted {
+  font-family: var(--v-font-mono);
+  color: var(--v-ink-2);
+  font-size: 12px;
+}
+
+.proc-group-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--v-ink-2);
+  font-family: var(--v-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.proc-ai-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(6, 182, 212, 0.35);
+  background: rgba(6, 182, 212, 0.12);
+  color: var(--v-cyan);
+  font-size: 10.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+/* Argus Progressive Heat-Tinted Cells */
+.proc-heat-cell {
+  font-family: var(--v-font-mono);
+  font-size: 12px;
+}
+
+.proc-heat-cell.is-heat-low {
+  background: rgba(245, 158, 11, 0.08);
+}
+
+.proc-heat-cell.is-heat-mid {
+  background: rgba(245, 158, 11, 0.17);
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.proc-heat-cell.is-heat-high {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fecaca;
+  font-weight: 700;
+}
+
+/* 12. Right-Side Read-Only Process Drawer */
+.proc-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 15px;
+  border-radius: 13px;
+  background: var(--v-card);
+  border: 1px solid var(--v-border);
+  max-height: 622px;
+  overflow: hidden;
+}
+
+.proc-drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.proc-drawer-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.proc-drawer-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.proc-drawer-name-row h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--v-ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-drawer-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.proc-status-chip,
+.proc-self-chip {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  border: 1px solid var(--v-border);
+  color: var(--v-ink-2);
+}
+
+.proc-status-chip.is-running {
+  border-color: rgba(34, 197, 94, 0.4);
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--v-green);
+}
+
+.proc-self-chip {
+  border-color: rgba(168, 85, 247, 0.4);
+  background: rgba(168, 85, 247, 0.14);
+  color: var(--v-purple);
+}
+
+.proc-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.proc-icon-btn {
+  padding: 4px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--v-ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.14s ease, border-color 0.14s ease;
+}
+
+.proc-icon-btn:hover:not(:disabled) {
+  color: var(--v-ink);
+  border-color: var(--v-border-hover);
+}
+
+.proc-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.proc-group-pid-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--v-ink-3);
+}
+
+.proc-group-pid-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.proc-group-pid-list button {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--v-border);
+  background: transparent;
+  color: var(--v-ink-2);
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.proc-group-pid-list button.is-active {
+  border-color: var(--v-cyan);
+  background: rgba(6, 182, 212, 0.14);
+  color: var(--v-cyan);
+}
+
+.proc-drawer-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.proc-drawer-mini-card {
+  position: relative;
+  height: 58px;
+  border-radius: 9px;
+  border: 1px solid var(--v-border);
+  background: rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+}
+
+.proc-drawer-mini-overlay {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 9px;
+}
+
+.proc-drawer-mini-overlay span {
+  font-size: 10.5px;
+  color: var(--v-ink-3);
+}
+
+.proc-drawer-mini-overlay strong {
+  font-size: 14px;
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--v-ink);
+}
+
+.proc-drawer-mini-svg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: 44px;
+  opacity: 0.72;
+}
+
+.proc-drawer-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--v-border);
+}
+
+.proc-drawer-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 5px 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--v-ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.proc-drawer-tabs button small {
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+  color: var(--v-ink-3);
+}
+
+.proc-drawer-tabs button.is-active {
+  background: var(--v-card-hi);
+  color: var(--v-ink);
+}
+
+.proc-drawer-tabs button.is-active small {
+  color: var(--v-cyan);
+}
+
+.proc-drawer-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.proc-overview-body,
+.proc-list-body {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.proc-kv-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proc-kv-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.proc-kv-list dt {
+  color: var(--v-ink-3);
+  flex-shrink: 0;
+}
+
+.proc-kv-list dd {
+  margin: 0;
+  color: var(--v-ink);
+  font-family: var(--v-font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-link-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--v-cyan);
+  font-family: var(--v-font-mono);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.proc-code-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.proc-code-label {
+  font-size: 11px;
+  color: var(--v-ink-3);
+}
+
+.proc-code-block code {
+  display: block;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--v-border);
+  background: rgba(0, 0, 0, 0.24);
+  color: var(--v-ink-2);
+  font-family: var(--v-font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.proc-children-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.proc-child-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--v-border);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--v-ink);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.proc-child-chip:hover {
+  border-color: var(--v-cyan);
+}
+
+.proc-child-chip span {
+  font-family: var(--v-font-mono);
+  color: var(--v-ink-3);
+}
+
+.proc-file-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.proc-file-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  font-size: 11px;
+}
+
+.proc-fd-pill {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--v-ink-3);
+  font-family: var(--v-font-mono);
+}
+
+.proc-file-list code {
+  font-family: var(--v-font-mono);
+  color: var(--v-ink-2);
+  word-break: break-all;
+  line-height: 1.4;
+}
+
+.proc-mini-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.proc-mini-table th {
+  text-align: left;
+  padding: 5px 4px;
+  color: var(--v-ink-3);
+  border-bottom: 1px solid var(--v-border);
+  font-weight: 600;
+}
+
+.proc-mini-table td {
+  padding: 5px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.035);
+  color: var(--v-ink-2);
+}
+
+.proc-addr-cell {
+  font-family: var(--v-font-mono);
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proc-fam-tag {
+  margin-left: 3px;
+  font-size: 9.5px;
+  color: var(--v-ink-3);
+}
+
+.proc-sock-state {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--v-font-mono);
+  font-size: 10px;
+}
+
+.proc-sock-state.is-listen {
+  background: rgba(34, 197, 94, 0.14);
+  color: var(--v-green);
+}
+
+.proc-sock-state.is-estab {
+  background: rgba(6, 182, 212, 0.14);
+  color: var(--v-cyan);
+}
+
+.proc-notice {
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--v-border-hover);
+  background: rgba(255, 255, 255, 0.025);
+  color: var(--v-ink-2);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.proc-empty-state {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--v-ink-2);
+}
+
+.proc-empty-state.is-error {
+  color: var(--v-red);
+}
+
+.hw-history-tab-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ==========================================================================
+   Porcelain Light Mode ([data-theme="light"]) Overrides
+   ========================================================================== */
+:root[data-theme="light"] .hw-topbar,
+:root[data-theme="light"] .hw-stage,
+:root[data-theme="light"] .hw-device-item,
+:root[data-theme="light"] .proc-summary-card,
+:root[data-theme="light"] .proc-toolbar,
+:root[data-theme="light"] .proc-table-card,
+:root[data-theme="light"] .proc-drawer {
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .hw-nav-tabs button:hover {
+  background: rgba(15, 23, 42, 0.045);
+}
+
+:root[data-theme="light"] .hw-tab-count {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] .hw-nav-tabs button.is-active .hw-tab-count {
+  background: rgba(8, 145, 178, 0.12);
+}
+
+:root[data-theme="light"] .hw-device-item {
+  border-color: var(--v-border);
+}
+
+:root[data-theme="light"] .hw-device-item.is-selected {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.18);
+  box-shadow:
+    inset 3px 0 0 var(--device-accent, var(--v-cyan)),
+    0 2px 10px rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .hw-mini-spark-box,
+:root[data-theme="light"] .hw-stage-chart-frame,
+:root[data-theme="light"] .proc-search-box,
+:root[data-theme="light"] .proc-drawer-mini-card,
+:root[data-theme="light"] .proc-code-block code {
+  background: #f8fafc;
+}
+
+:root[data-theme="light"] .hw-pill-toggle,
+:root[data-theme="light"] .proc-drawer-tabs {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+:root[data-theme="light"] .hw-pill-toggle button.is-active,
+:root[data-theme="light"] .proc-drawer-tabs button.is-active {
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+:root[data-theme="light"] .hw-stage-tooltip {
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .hw-detail-card,
+:root[data-theme="light"] .hw-core-tile,
+:root[data-theme="light"] .hw-mem-comp-block,
+:root[data-theme="light"] .proc-notice {
+  background: #f8fafc;
+}
+
+:root[data-theme="light"] .hw-progress-track,
+:root[data-theme="light"] .hw-mem-comp-bar {
+  background: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .proc-table thead th {
+  background: #f8fafc;
+}
+
+:root[data-theme="light"] .proc-table tbody tr {
+  border-bottom-color: rgba(15, 23, 42, 0.06);
+}
+
+:root[data-theme="light"] .proc-table tbody tr:hover {
+  background: rgba(15, 23, 42, 0.035);
+}
+
+:root[data-theme="light"] .proc-heat-cell.is-heat-low {
+  background: rgba(217, 119, 6, 0.09);
+  color: #0f172a;
+}
+
+:root[data-theme="light"] .proc-heat-cell.is-heat-mid {
+  background: rgba(217, 119, 6, 0.18);
+  color: #92400e;
+}
+
+:root[data-theme="light"] .proc-heat-cell.is-heat-high {
+  background: rgba(220, 38, 38, 0.16);
+  color: #991b1b;
+}
+
+:root[data-theme="light"] .proc-freeze-pill.is-frozen {
+  color: #b45309;
+  background: rgba(217, 119, 6, 0.13);
+  border-color: rgba(180, 83, 9, 0.35);
+}
+
+:root[data-theme="light"] .proc-readonly-badge {
+  color: #15803d;
+  background: rgba(21, 128, 61, 0.1);
+  border-color: rgba(21, 128, 61, 0.3);
+}
+
+:root[data-theme="light"] .proc-ai-tag {
+  color: #0e7490;
+  background: rgba(8, 145, 178, 0.1);
+  border-color: rgba(8, 145, 178, 0.3);
+}
+
+:root[data-theme="light"] .proc-group-pill,
+:root[data-theme="light"] .proc-fd-pill {
+  background: rgba(15, 23, 42, 0.07);
+}
+
+:root[data-theme="light"] .proc-icon-btn,
+:root[data-theme="light"] .proc-child-chip {
+  background: #f8fafc;
+}
+
+/* ==========================================================================
+   Responsive Breakpoints
+   ========================================================================== */
+@media (max-width: 1180px) {
+  .proc-summary-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .proc-main-split.has-drawer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .proc-drawer {
+    max-height: none;
+  }
+}
+
+@media (max-width: 980px) {
+  .hw-workbench {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hw-device-sidebar {
+    flex-direction: row;
+    overflow-x: auto;
+    padding-bottom: 4px;
+  }
+
+  .hw-device-item {
+    min-width: 224px;
+    flex: 0 0 auto;
+  }
+
+  .hw-stage-footer {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hw-specs-table {
+    padding-left: 0;
+    padding-top: 14px;
+    border-left: none;
+    border-top: 1px solid var(--v-border);
+  }
+}
+
+@media (max-width: 680px) {
+  .proc-summary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hw-big-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

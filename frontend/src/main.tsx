@@ -8,6 +8,7 @@ import "./styles/redesign.css";
 import "./styles/vitals.css";
 import "./styles/light-theme.css";
 import "./styles/upgrades.css";
+import "./styles/hardware-workbench.css";
 
 const root = document.getElementById("root");
 
