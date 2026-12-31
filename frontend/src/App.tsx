@@ -104,6 +104,7 @@ export function App() {
               snapshot={snapshot}
               range={range}
               history={history}
+              hardwareLive={hardwareLive}
               tokenActivity={tokenActivity}
               onNavigate={setView}
             />

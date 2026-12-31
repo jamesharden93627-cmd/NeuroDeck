@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { DashboardView, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
+import type { DashboardView, HardwareLiveSample, OverviewSnapshot, TimeRange, TokenActivityPoint, TrendPoint } from "../../types/dashboard";
 import { formatCompact, formatPercent } from "../../utils/format";
 import { getRangeTokenTotal, getRangeUsage } from "../../utils/tokens";
-import { AntigravityIcon, ClaudeIcon, CodeIcon, HardwareIcon, ModelIcon, OpenCodeIcon } from "../icons/Icons";
+import { AntigravityIcon, ClaudeIcon, CodeIcon, ModelIcon, OpenCodeIcon } from "../icons/Icons";
 import { CostSummaryPanel } from "./CostSummaryPanel";
-import { HostGaugesCard } from "./HostGaugesCard";
+import { StrataHardwareGrid } from "./StrataHardwareGrid";
 import { VitalsCard } from "./VitalsCard";
 import { VitalsInspector } from "./VitalsInspector";
 import { WorthALook } from "./WorthALook";
@@ -14,6 +14,7 @@ interface VitalsOverviewProps {
   snapshot: OverviewSnapshot;
   range: TimeRange;
   history: TrendPoint[];
+  hardwareLive?: HardwareLiveSample[];
   tokenActivity: TokenActivityPoint[];
   onNavigate: (view: DashboardView) => void;
 }
@@ -22,6 +23,7 @@ export function VitalsOverview({
   snapshot,
   range,
   history,
+  hardwareLive,
   tokenActivity,
   onNavigate,
 }: VitalsOverviewProps) {
@@ -84,16 +86,12 @@ export function VitalsOverview({
   const agSpark = history.map((p) => p.antigravity_tokens ?? 0);
   const ccSpark = history.map((p) => p.claude_code_tokens ?? 0);
   const ocSpark = history.map((p) => p.opencode_tokens ?? 0);
-  const vramSpark = history.map((p) => p.vram_usage ?? 0);
   const volumeSpark = history.map(
     (p) => (p.ollama_tokens ?? 0) + (p.llama_tokens ?? 0) + (p.codex_tokens ?? 0) + (p.antigravity_tokens ?? 0) + (p.claude_code_tokens ?? 0) + (p.opencode_tokens ?? 0)
   );
-  const vramPct = formatPercent(hw.vram_used_gb, hw.vram_total_gb);
-  const freeVramGb = Math.max(0, hw.vram_total_gb - hw.vram_used_gb);
 
   const isOllamaStreaming = ol.tokens_per_second > 0 || ol.inflight_requests > 0;
   const isLlamaStreaming = llama.tokens_per_second > 0 || llama.inflight_requests > 0;
-  const isInferenceActive = isOllamaStreaming || isLlamaStreaming || (ag.online && ag.status === "active") || Boolean(cc?.online && cc.status === "active") || Boolean(oc?.online && oc.status === "active");
   const ccIsLocal = Boolean(cc?.detail?.toLowerCase().includes("local") || (cc?.model && cc.model.includes(":")));
   const ocIsLocal = Boolean(oc?.detail?.toLowerCase().includes("local"));
 
@@ -323,7 +321,7 @@ export function VitalsOverview({
             onClick={() => setSelectedCard("opencode")}
           />
 
-          {/* 5. 显存与模型驻留卡片（跨 2 列，自动优先显示当前在线/加载的 llama.cpp 或 Ollama 模型） */}
+          {/* 5. Strata 风格 2×4 八卡硬件遥测矩阵（替代旧显存大卡与半圆三联表盘，点击联动右侧检视器） */}
           {(() => {
             const activeLocal =
               llama.online && llama.model && llama.model !== "No model loaded" && !llama.model.startsWith("Router ready")
@@ -334,59 +332,18 @@ export function VitalsOverview({
                     ? llama
                     : ol;
             return (
-              <VitalsCard
-                cardKey="gpu"
+              <StrataHardwareGrid
                 className="is-span-2"
-                title={isZh ? "显存与驻留" : "VRAM & MODEL"}
-                icon={<HardwareIcon />}
-                subtitle={
-                  hw.gpu_available
-                    ? `${hw.gpu_name}${activeLocal.model && activeLocal.model !== "No model loaded" && activeLocal.model !== "Unavailable" ? ` · ${activeLocal.model}` : ""}`
-                    : isZh
-                      ? "未检测到独立显卡"
-                      : "No discrete GPU"
-                }
-                figureValue={hw.gpu_available ? hw.vram_used_gb.toFixed(1) : "—"}
-                figureUnit={hw.gpu_available ? `/ ${hw.vram_total_gb.toFixed(0)} GB` : ""}
-                statusState={hw.gpu_available ? "active" : "offline"}
-                delta={
-                  isInferenceActive
-                    ? { text: "AI ACTIVE", positive: true, live: true }
-                    : hw.gpu_available
-                      ? { text: `${vramPct.toFixed(0)}% VRAM`, positive: vramPct < 85 }
-                      : { text: "OFFLINE" }
-                }
-                sparklineUnit="%"
-                stats={[
-                  {
-                    label: isZh ? "可用显存" : "Free VRAM",
-                    value: hw.gpu_available ? `${freeVramGb.toFixed(1)}G` : "—",
-                  },
-                  {
-                    label: isZh ? "上下文上限" : "Ctx Limit",
-                    value: activeLocal.context_size > 0 ? formatCompact(activeLocal.context_size) : "—",
-                  },
-                  hw.gpu_temperature_c !== null
-                    ? { label: isZh ? "核心温度" : "Temp", value: `${hw.gpu_temperature_c}°C` }
-                    : { label: isZh ? "GPU 负载" : "GPU Load", value: hw.gpu_available ? `${hw.gpu_usage.toFixed(0)}%` : "—" },
-                ]}
-                sparklineValues={vramSpark}
-                sparklineTimestamps={historyTimestamps}
-                range={range}
-                tintColor="var(--v-pink)"
-                isSelected={selectedCard === "gpu"}
-                onClick={() => setSelectedCard("gpu")}
+                hardware={hw}
+                hardwareLive={hardwareLive ?? []}
+                history={history}
+                activeLocalModel={activeLocal.model}
+                selectedCard={selectedCard}
+                onSelectCard={setSelectedCard}
+                onOpenHardware={() => onNavigate("hardware")}
               />
             );
           })()}
-
-          {/* 6. CPU · GPU · RAM 三联仪表盘卡片（跨 2 列，与 TOKEN VOLUME 等宽） */}
-          <HostGaugesCard
-            hardware={hw}
-            className="is-span-2"
-            isSelected={selectedCard === "host"}
-            onClick={() => setSelectedCard("host")}
-          />
 
           {/* 7. Total Token Volume 全宽汇总卡片（跨 2 列，无孤立空位） */}
           <VitalsCard

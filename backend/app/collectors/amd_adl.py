@@ -71,6 +71,7 @@ class AmdSensorReading:
     gpu_clock_mhz: float | None = None
     gpu_kind: str | None = None
     adapter_name: str | None = None
+    pnp_string: str | None = None
 
 
 def extract_pci_device_id(text: str) -> str | None:
@@ -190,6 +191,7 @@ class AmdAdlReader:
         self._adapter_index: int | None = None
         self._adapter_name: str | None = None
         self._pci_device_id: str | None = None
+        self._pnp_string: str | None = None
         self._gpu_kind: str | None = None
         self._fan_seen_spinning = False
         self._alloc_buffers: list[ctypes.Array[ctypes.c_char]] = []
@@ -325,6 +327,7 @@ class AmdAdlReader:
             self._adapter_index = selected.adapter_index
             self._adapter_name = selected.name or None
             self._pci_device_id = extract_pci_device_id(selected.pnp_string) or extract_pci_device_id(selected.udid)
+            self._pnp_string = selected.pnp_string or None
             self._gpu_kind = selected.gpu_kind
             self._available = True
             return True
@@ -387,6 +390,7 @@ class AmdAdlReader:
                     gpu_clock_mhz=round(max(0.0, gfx_clk), 0) if gfx_clk is not None else None,
                     gpu_kind=self._gpu_kind,
                     adapter_name=self._adapter_name,
+                    pnp_string=self._pnp_string,
                 )
             except Exception:
                 return None

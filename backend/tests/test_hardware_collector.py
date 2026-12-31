@@ -55,6 +55,11 @@ def test_hardware_collector_merges_amd_adl_and_computes_disk_io(monkeypatch: pyt
     monkeypatch.setattr(collector, "_collect_nvidia", no_nvidia)
     monkeypatch.setattr(collector, "_collect_windows_gpu", fake_win_gpu)
     monkeypatch.setattr(sys, "platform", "win32")
+    pcie_calls: list[str | None] = []
+    monkeypatch.setattr(
+        "app.collectors.hardware._read_windows_gpu_pcie_link",
+        lambda pnp=None: (pcie_calls.append(pnp) or (3, 16)),
+    )
 
     # 模拟磁盘读写 1 秒内分别增长 200 MB / 50 MB（不替换全局 time.monotonic 以免影响 asyncio 事件循环）
     ios = iter([
@@ -85,6 +90,9 @@ def test_hardware_collector_merges_amd_adl_and_computes_disk_io(monkeypatch: pyt
     assert second.gpu_clock_mhz == 1280.0
     assert second.vram_used_gb == 6.4
     assert second.gpu_telemetry_source == "adl"
+    assert second.gpu_pcie_gen == 3
+    assert second.gpu_pcie_width == 16
+    assert len(pcie_calls) == 1
 
 
 def test_amd_adl_adapter_selection_rdp_discrete_and_610m_suppression() -> None:
